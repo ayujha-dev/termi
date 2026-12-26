@@ -358,7 +358,7 @@ export function GitPill({
           upstreamMoved ? ", upstream moved" : ""
         }`}
         onClick={() => setOpen((prev) => !prev)}
-        className={`flex h-6 max-w-[236px] items-center gap-1.5 rounded-md border px-2 text-[11.5px] tracking-[-0.01em] transition-colors duration-150 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] ${
+        className={`flex h-6 max-w-[152px] items-center gap-1.5 rounded-md border px-2 text-[11.5px] tracking-[-0.01em] transition-colors duration-150 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] lg:max-w-[236px] ${
           upstreamMoved
             ? "border-[var(--termi-amber-border)] bg-[var(--termi-amber-bg)] text-[var(--termi-amber-text)] hover:bg-[var(--termi-amber-bg-hover)]"
             : open

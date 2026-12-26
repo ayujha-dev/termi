@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { isTauri } from "../lib/ipc";
+import { isTauri, setDialectMode } from "../lib/ipc";
 import { findLeaf, useTabsStore } from "../stores/tabsStore";
 import { useConfigStore } from "../stores/configStore";
 import { DirectoryDropdown } from "./DirectoryDropdown";
@@ -11,8 +11,26 @@ interface TopBarProps {
   dirDropdownOpen: boolean;
   onToggleDirDropdown: () => void;
   onCloseDirDropdown: () => void;
+  onOpenSettings: () => void;
+  dialectPaused?: string | null;
   onGitRepoChange?: (inGitRepo: boolean) => void;
   onNotice: (message: string) => void;
+}
+
+function shortDialect(name: string): string {
+  switch (name.toLowerCase()) {
+    case "powershell":
+    case "pwsh":
+      return "PS";
+    case "bash":
+      return "bash";
+    case "zsh":
+      return "zsh";
+    case "auto":
+      return "auto";
+    default:
+      return name;
+  }
 }
 
 function formatShortCwd(cwd: string): string {
@@ -26,6 +44,8 @@ export function TopBar({
   dirDropdownOpen,
   onToggleDirDropdown,
   onCloseDirDropdown,
+  onOpenSettings,
+  dialectPaused,
   onGitRepoChange,
   onNotice,
 }: TopBarProps) {
@@ -34,6 +54,7 @@ export function TopBar({
   const vibrancy = useConfigStore((s) => s.config.appearance.vibrancy);
   const opacity = useConfigStore((s) => s.config.appearance.opacity);
   const fontFamily = useConfigStore((s) => s.config.appearance.font_family);
+  const dialectCfg = useConfigStore((s) => s.config.dialect);
 
   const tabs = useTabsStore((s) => s.tabs);
   const activeTabId = useTabsStore((s) => s.activeTabId);
@@ -155,7 +176,7 @@ export function TopBar({
       aria-haspopup="dialog"
       aria-label={`Current directory: ${fullCwd}. Open directory switcher (${dirShortcutLabel})`}
       title={`${fullCwd} (${dirShortcutLabel})`}
-      className="termi-no-drag flex h-6 max-w-[232px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11.5px] tracking-[-0.01em] text-[var(--termi-text)] transition-colors duration-150 hover:border-[var(--termi-border-strong)] hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
+      className="termi-no-drag flex h-6 max-w-[156px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11.5px] tracking-[-0.01em] text-[var(--termi-text)] transition-colors duration-150 hover:border-[var(--termi-border-strong)] hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] lg:max-w-[232px]"
       style={{
         fontFamily: `"${fontFamily}", ui-monospace, SFMono-Regular, Menlo, monospace`,
         backgroundColor: dirDropdownOpen
@@ -206,6 +227,88 @@ export function TopBar({
     />
   ) : null;
 
+  const targetShellLabel =
+    dialectCfg.target_shell === "auto"
+      ? activeLeaf?.shellId && activeLeaf.shellId !== "auto"
+        ? activeLeaf.shellId
+        : os === "windows"
+          ? "pwsh"
+          : "zsh"
+      : dialectCfg.target_shell;
+  const unsupportedTarget =
+    dialectCfg.enabled &&
+    !["zsh", "pwsh", "powershell"].includes(targetShellLabel.toLowerCase());
+  const isDialectPaused = Boolean(dialectPaused) || unsupportedTarget;
+  const dialectLabel = `${shortDialect(dialectCfg.input_dialect)} → ${shortDialect(targetShellLabel)}`;
+
+  const handleToggleDialect = () => {
+    const nextEnabled = !dialectCfg.enabled;
+    void setDialectMode(
+      nextEnabled,
+      dialectCfg.input_dialect,
+      dialectCfg.target_shell
+    ).catch((err) => {
+      onNotice(err instanceof Error ? err.message : "Failed to toggle dialect");
+    });
+  };
+
+  const dialectBadge = (
+    <button
+      type="button"
+      onClick={handleToggleDialect}
+      aria-pressed={dialectCfg.enabled}
+      title={
+        isDialectPaused
+          ? dialectPaused || `Dialect translation paused for ${targetShellLabel}`
+          : dialectCfg.enabled
+            ? `Dialect translator on (${dialectLabel}). Click to turn off.`
+            : `Dialect translator off (${dialectLabel}). Click to turn on.`
+      }
+      className="termi-no-drag flex h-6 shrink-0 items-center rounded-md border px-2 text-[11px] tracking-[-0.01em] transition-colors duration-150 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
+      style={{
+        fontFamily: `"${fontFamily}", ui-monospace, SFMono-Regular, Menlo, monospace`,
+        backgroundColor: !dialectCfg.enabled
+          ? "transparent"
+          : isDialectPaused
+            ? "var(--termi-amber-bg)"
+            : "var(--termi-tab-active)",
+        borderColor: !dialectCfg.enabled
+          ? "var(--termi-border)"
+          : isDialectPaused
+            ? "var(--termi-amber-border)"
+            : "var(--termi-border-strong)",
+        color: !dialectCfg.enabled
+          ? "var(--termi-text-muted)"
+          : isDialectPaused
+            ? "var(--termi-amber-text)"
+            : "var(--termi-text)",
+        opacity: dialectCfg.enabled ? 1 : 0.72,
+      }}
+    >
+      <span className="whitespace-nowrap">{dialectLabel}</span>
+    </button>
+  );
+
+  const settingsButton = (
+    <button
+      type="button"
+      onClick={onOpenSettings}
+      aria-label="Open settings"
+      title={`Settings (${isMac ? "⌘," : "Ctrl+,"})`}
+      className="termi-no-drag flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--termi-text-muted)] transition-colors duration-150 hover:bg-[var(--termi-tab-hover)] hover:text-[var(--termi-text)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
+    >
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="2.2" stroke="currentColor" strokeWidth="1.25" />
+        <path
+          d="M8 2.2V3.6M8 12.4V13.8M2.2 8H3.6M12.4 8H13.8M3.9 3.9L4.9 4.9M11.1 11.1L12.1 12.1M12.1 3.9L11.1 4.9M4.9 11.1L3.9 12.1"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinecap="round"
+        />
+      </svg>
+    </button>
+  );
+
   const newTabButton = (
     <button
       type="button"
@@ -249,11 +352,13 @@ export function TopBar({
         paddingRight: isWindows ? 0 : 10,
       }}
     >
-      {/* Windows: CWD breadcrumb pill and Git pill sit on the left, clear of caption buttons. */}
+      {/* Windows: CWD breadcrumb pill, Git pill, dialect badge, and settings sit on the left. */}
       {isWindows && (
         <div className="flex shrink-0 items-center gap-1.5">
           {cwdPill}
           {gitPill}
+          {dialectBadge}
+          {settingsButton}
         </div>
       )}
 
@@ -391,11 +496,13 @@ export function TopBar({
         {newTabButton}
       </nav>
 
-      {/* macOS: Git pill and CWD breadcrumb pill sit on the right, clear of traffic lights. */}
+      {/* macOS: dialect badge, Git pill, CWD pill, and settings sit on the right. */}
       {!isWindows && (
         <div className="flex shrink-0 items-center gap-1.5">
+          {dialectBadge}
           {gitPill}
           {cwdPill}
+          {settingsButton}
         </div>
       )}
 
@@ -433,7 +540,7 @@ export function TopBar({
             type="button"
             aria-label="Close"
             onClick={handleClose}
-            className="flex h-full flex-1 items-center justify-center text-[var(--termi-text-muted)] transition-colors hover:bg-[var(--termi-window-close-hover)] hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
+            className="flex h-full flex-1 items-center justify-center text-[var(--termi-text-muted)] transition-colors hover:bg-[var(--termi-window-close-hover)] hover:text-[var(--termi-window-close-text)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
               <path d="M1.5 1.5L8.5 8.5M8.5 1.5L1.5 8.5" stroke="currentColor" strokeWidth="1" />

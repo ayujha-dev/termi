@@ -5,6 +5,8 @@ export type ShortcutAction =
   | "split-horizontal"
   | "directory-dropdown"
   | "toggle-hover-rail"
+  | "open-settings"
+  | "command-palette"
   | "next-tab"
   | "prev-tab"
   | { type: "select-tab"; index: number };
@@ -25,6 +27,8 @@ export function matchShortcut(
       if (!event.shiftKey && key === "t") return "new-tab";
       if (!event.shiftKey && key === "w") return "close-pane";
       if (!event.shiftKey && key === "p") return "directory-dropdown";
+      if (!event.shiftKey && key === "k") return "command-palette";
+      if (!event.shiftKey && key === ",") return "open-settings";
       if (event.shiftKey && key === "e") return "toggle-hover-rail";
       if (!event.shiftKey && key === "d") return "split-vertical";
       if (event.shiftKey && key === "d") return "split-horizontal";
@@ -37,11 +41,13 @@ export function matchShortcut(
     return null;
   }
 
-  // Windows / Linux: require Ctrl+Shift (or Ctrl+Alt+D for horizontal split).
+  // Windows / Linux: require Ctrl+Shift (or Ctrl+Alt+D for horizontal split, Ctrl+, for settings).
   if (event.ctrlKey && !event.metaKey) {
     if (event.shiftKey && !event.altKey && key === "t") return "new-tab";
     if (event.shiftKey && !event.altKey && key === "w") return "close-pane";
     if (event.shiftKey && !event.altKey && key === "p") return "directory-dropdown";
+    if (event.shiftKey && !event.altKey && key === "k") return "command-palette";
+    if (!event.shiftKey && !event.altKey && key === ",") return "open-settings";
     if (event.shiftKey && !event.altKey && key === "e") return "toggle-hover-rail";
     if (event.shiftKey && !event.altKey && key === "d") return "split-vertical";
     if (event.altKey && !event.shiftKey && key === "d") return "split-horizontal";

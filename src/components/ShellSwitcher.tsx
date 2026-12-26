@@ -183,7 +183,7 @@ export function ShellSwitcher({
                   action.run();
                   closeAndRefocus();
                 }}
-                className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)] ${
+                className={`flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] ${
                   isSelected
                     ? "bg-[var(--termi-tab-active)] text-[var(--termi-text)]"
                     : "text-[var(--termi-text-muted)] hover:bg-[var(--termi-tab-hover)] hover:text-[var(--termi-text)]"

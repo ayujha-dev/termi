@@ -2,6 +2,8 @@ use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::ai::keyring as ai_keyring;
+use crate::ai::{AiManager, SummaryBlock, SummaryEvent};
 use crate::config::{AppConfig, ConfigManager, ConfigResponse};
 use crate::dialect::{ConfirmDecision, DialectManager};
 use crate::error::{AppError, AppResult};
@@ -369,4 +371,44 @@ pub async fn confirm_pending_command(
     })
     .await
     .map_err(|e| AppError::new("task_join_error", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn summarize_session(
+    app: AppHandle,
+    summary_id: String,
+    pty_id: String,
+    blocks: Vec<SummaryBlock>,
+    on_event: Channel<SummaryEvent>,
+) -> AppResult<()> {
+    let _ = pty_id;
+    let config = app.state::<ConfigManager>().get().config.ai;
+    let provider = config.provider.clone();
+    let api_key = tokio::task::spawn_blocking(move || ai_keyring::get_api_key(&provider))
+        .await
+        .map_err(|e| AppError::new("task_join_error", e.to_string()))?
+        .unwrap_or(None);
+
+    app.state::<AiManager>()
+        .start_summary(summary_id, config, api_key, blocks, on_event)
+}
+
+#[tauri::command]
+pub fn cancel_summary(ai: State<'_, AiManager>, summary_id: String) -> AppResult<()> {
+    let _ = ai.cancel_summary(&summary_id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_ai_api_key(provider: String, key: Option<String>) -> AppResult<()> {
+    tokio::task::spawn_blocking(move || ai_keyring::set_api_key(&provider, key.as_deref()))
+        .await
+        .map_err(|e| AppError::new("task_join_error", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn has_ai_api_key(provider: String) -> AppResult<bool> {
+    tokio::task::spawn_blocking(move || ai_keyring::has_api_key(&provider))
+        .await
+        .map_err(|e| AppError::new("task_join_error", e.to_string()))?
 }

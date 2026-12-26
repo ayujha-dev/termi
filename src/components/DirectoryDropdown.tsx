@@ -252,7 +252,7 @@ export function DirectoryDropdown({
           type="button"
           onClick={() => setShowHidden((v) => !v)}
           title="Toggle hidden folders"
-          className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10.5px] transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)] ${
+          className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[10.5px] transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] ${
             showHidden
               ? "border-[var(--termi-border-strong)] bg-[var(--termi-tab-active)] text-[var(--termi-text)]"
               : "border-[var(--termi-border)] text-[var(--termi-text-muted)] hover:text-[var(--termi-text)]"
@@ -294,7 +294,7 @@ export function DirectoryDropdown({
                     type="button"
                     onMouseEnter={() => setActiveIndex(index)}
                     onClick={() => void handleSelect(item.entry)}
-                    className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)] ${
+                    className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] ${
                       selected
                         ? "bg-[var(--termi-tab-active)] text-[var(--termi-text)]"
                         : "text-[var(--termi-text-muted)] hover:bg-[var(--termi-tab-hover)]"

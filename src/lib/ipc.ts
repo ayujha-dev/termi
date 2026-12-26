@@ -586,3 +586,65 @@ export async function listenDialectError(
     handler(event.payload);
   });
 }
+
+export interface SummaryBlock {
+  command?: string;
+  output: string;
+  exitCode?: number;
+  running?: boolean;
+}
+
+export type SummaryEvent =
+  | {
+      type: "started";
+      summaryId: string;
+      redactedCount: number;
+      inputBytes: number;
+    }
+  | { type: "delta"; text: string }
+  | {
+      type: "done";
+      blocksUsed: number;
+      redactedCount: number;
+      inputBytes: number;
+    }
+  | { type: "error"; code: string; message: string };
+
+export async function summarizeSession(params: {
+  summaryId: string;
+  ptyId: string;
+  blocks: SummaryBlock[];
+  onEvent: (event: SummaryEvent) => void;
+}): Promise<void> {
+  if (!isTauri()) {
+    throw new Error("Session summary requires the Tauri backend.");
+  }
+  const channel = new Channel<SummaryEvent>();
+  channel.onmessage = (payload) => {
+    params.onEvent(payload);
+  };
+  return invoke<void>("summarize_session", {
+    summaryId: params.summaryId,
+    ptyId: params.ptyId,
+    blocks: params.blocks,
+    onEvent: channel,
+  });
+}
+
+export async function cancelSummary(summaryId: string): Promise<void> {
+  if (!isTauri()) return;
+  return invoke<void>("cancel_summary", { summaryId });
+}
+
+export async function setAiApiKey(
+  provider: string,
+  key: string | null
+): Promise<void> {
+  if (!isTauri()) return;
+  return invoke<void>("set_ai_api_key", { provider, key });
+}
+
+export async function hasAiApiKey(provider: string): Promise<boolean> {
+  if (!isTauri()) return false;
+  return invoke<boolean>("has_ai_api_key", { provider });
+}

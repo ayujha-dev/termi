@@ -44,7 +44,12 @@ colors:
   kbd-bg-light: "rgba(0, 0, 0, 0.06)"
   selection-dark: "rgba(228, 228, 231, 0.22)"
   selection-light: "rgba(24, 24, 27, 0.16)"
+  scrim-dark: "rgba(0, 0, 0, 0.36)"
+  scrim-subtle-dark: "rgba(0, 0, 0, 0.24)"
+  scrim-light: "rgba(0, 0, 0, 0.16)"
+  scrim-subtle-light: "rgba(0, 0, 0, 0.1)"
   window-close-hover: "#c42b1c"
+  window-close-text: "#ffffff"
 typography:
   chrome-tab:
     fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI Variable\", \"Segoe UI\", sans-serif"
@@ -176,7 +181,7 @@ Flat tonal layering reinforced by native translucency and 1 px hairlines — **n
 - **Layer 0:** OS vibrancy / Mica desktop bleed-through + translucent terminal canvas.
 - **Layer 1:** Active pane focus uses a subtle 1 px inner hairline (`inset 0 0 0 1px var(--termi-focus-ring)`) **only** when a tab is split into multiple panes.
 - **Layer 2:** Translucent `TopBar` (`blur(18px) saturate(140%)`) anchored by a single bottom 1 px hairline.
-- **Layer 3 (floating overlays):** `DirectoryDropdown`, `ShellSwitcher`, `GitPill` popover, and `HoverRail` use `--termi-overlay-bg`, `blur(20px) saturate(145%)`, `rounded-md`, and subtle `--termi-popover-shadow` (`0 10px 28px rgba(0,0,0,0.28)` dark / `0 10px 24px rgba(0,0,0,0.1)` light). Chrome bars and tabs remain completely shadow-free.
+- **Layer 3 (floating overlays):** `DirectoryDropdown`, `ShellSwitcher`, `GitPill` popover, `HoverRail`, `DialectConfirmBar`, `DialectHint`, `SettingsModal`, `CommandPalette`, and notice toasts use `--termi-overlay-bg`, `blur(20px) saturate(145%)`, `rounded-md`, and subtle `--termi-popover-shadow` (`0 10px 28px rgba(0,0,0,0.28)` dark / `0 10px 24px rgba(0,0,0,0.1)` light). Modal backdrops use `--termi-scrim` (`SettingsModal`) and `--termi-scrim-subtle` (`CommandPalette`). Chrome bars and tabs remain completely shadow-free.
 
 ## Shapes
 - **Small controls & keycaps:** Gently curved edges (`4px` radius).

@@ -20,11 +20,14 @@
   --termi-kbd-bg: rgba(255, 255, 255, 0.08);
   --termi-selection: rgba(228, 228, 231, 0.22);
   --termi-popover-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  --termi-scrim: rgba(0, 0, 0, 0.36);
+  --termi-scrim-subtle: rgba(0, 0, 0, 0.24);
   --termi-amber-text: rgba(245, 198, 112, 0.94);
   --termi-amber-bg: rgba(217, 155, 48, 0.12);
   --termi-amber-bg-hover: rgba(217, 155, 48, 0.19);
   --termi-amber-border: rgba(217, 155, 48, 0.28);
   --termi-window-close-hover: #c42b1c;
+  --termi-window-close-text: #ffffff;
 }
 
 :root[data-theme="light"] {
@@ -47,6 +50,8 @@
   --termi-kbd-bg: rgba(0, 0, 0, 0.06);
   --termi-selection: rgba(24, 24, 27, 0.16);
   --termi-popover-shadow: 0 10px 24px rgba(0, 0, 0, 0.1);
+  --termi-scrim: rgba(0, 0, 0, 0.16);
+  --termi-scrim-subtle: rgba(0, 0, 0, 0.1);
   --termi-amber-text: rgba(133, 77, 10, 0.96);
   --termi-amber-bg: rgba(217, 146, 28, 0.11);
   --termi-amber-bg-hover: rgba(217, 146, 28, 0.18);

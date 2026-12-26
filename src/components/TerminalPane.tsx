@@ -7,7 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import "@xterm/xterm/css/xterm.css";
 
 import { killPty, resizePty, spawnPty, writePty } from "../lib/ipc";
-import { attachOscParser } from "../lib/oscParser";
+import { attachOscParser, registerPaneBlockSlicer } from "../lib/oscParser";
 import { useConfigStore } from "../stores/configStore";
 import { useTabsStore, type LeafPane } from "../stores/tabsStore";
 
@@ -180,6 +180,10 @@ export function TerminalPane({
         });
       },
     });
+    const unregisterSlicer = registerPaneBlockSlicer(
+      pane.paneId,
+      oscParser.sliceLastBlocks
+    );
 
     const titleDisposable = term.onTitleChange((title) => {
       if (title.trim()) setPaneTitle(tabId, pane.paneId, title.trim());
@@ -306,6 +310,7 @@ export function TerminalPane({
       observer.disconnect();
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      unregisterSlicer();
       oscParser.dispose();
       titleDisposable.dispose();
       dataDisposable.dispose();

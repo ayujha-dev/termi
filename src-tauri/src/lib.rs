@@ -1,3 +1,4 @@
+pub mod ai;
 pub mod commands;
 pub mod config;
 pub mod dialect;
@@ -9,6 +10,7 @@ pub mod shells;
 
 use tauri::{Manager, RunEvent};
 
+use ai::AiManager;
 use config::ConfigManager;
 use dialect::DialectManager;
 use git::watcher::GitWatcherPool;
@@ -25,6 +27,7 @@ pub fn run() {
     let git_manager = GitManager::new();
     let git_watcher_pool = GitWatcherPool::new();
     let dialect_manager = DialectManager::new(initial_dialect);
+    let ai_manager = AiManager::new();
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_os::init())
@@ -35,6 +38,7 @@ pub fn run() {
         .manage(git_manager)
         .manage(git_watcher_pool)
         .manage(dialect_manager)
+        .manage(ai_manager)
         .setup(|app| {
             let cfg_rx = app.state::<ConfigManager>().subscribe();
             let dialect = app.state::<DialectManager>();
@@ -65,6 +69,10 @@ pub fn run() {
             commands::detect_launchers,
             commands::set_dialect_mode,
             commands::confirm_pending_command,
+            commands::summarize_session,
+            commands::cancel_summary,
+            commands::set_ai_api_key,
+            commands::has_ai_api_key,
         ])
         .build(tauri::generate_context!())
         .expect("error while building termi application");
@@ -73,6 +81,7 @@ pub fn run() {
         if matches!(event, RunEvent::Exit) {
             // Ordered shutdown: cancel AI streams -> stop config watcher ->
             // stop git watchers -> close dialect IPC -> kill all PTY trees.
+            app_handle.state::<AiManager>().cancel_all();
             app_handle.state::<ConfigManager>().stop_watcher();
             app_handle.state::<GitWatcherPool>().stop_all();
             app_handle.state::<DialectManager>().close_all();
