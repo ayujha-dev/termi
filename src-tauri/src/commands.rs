@@ -3,6 +3,7 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::config::{AppConfig, ConfigManager, ConfigResponse};
+use crate::dialect::{ConfirmDecision, DialectManager};
 use crate::error::{AppError, AppResult};
 use crate::git::watcher::GitWatcherPool;
 use crate::git::{
@@ -54,12 +55,15 @@ pub async fn update_config(
     config: AppConfig,
     expected_revision: Option<String>,
 ) -> AppResult<ConfigResponse> {
-    tokio::task::spawn_blocking(move || {
+    let app_for_emit = app.clone();
+    let res = tokio::task::spawn_blocking(move || {
         app.state::<ConfigManager>()
             .update(config, expected_revision.as_deref())
     })
     .await
-    .map_err(|e| AppError::new("task_join_error", e.to_string()))?
+    .map_err(|e| AppError::new("task_join_error", e.to_string()))??;
+    let _ = app_for_emit.emit("config://updated", res.clone());
+    Ok(res)
 }
 
 #[tauri::command]
@@ -142,8 +146,13 @@ pub fn resize_pty(
 #[tauri::command]
 pub async fn kill_pty(app: AppHandle, pty_id: String) -> AppResult<()> {
     tokio::task::spawn_blocking(move || {
-        if let Some(pane_id) = app.state::<PtyManager>().kill(&pty_id)? {
-            app.state::<GitWatcherPool>().detach_pane(&pane_id);
+        if let Some(mut session) = app.state::<PtyManager>().take(&pty_id)? {
+            // Stop and join dialect worker BEFORE dropping SessionShim inside `session`.
+            app.state::<DialectManager>()
+                .close_session(&pty_id, "pty_exit");
+            app.state::<GitWatcherPool>().detach_pane(&session.pane_id);
+            session.stop_process();
+            drop(session);
         }
         Ok(())
     })
@@ -319,4 +328,45 @@ pub async fn detect_launchers() -> AppResult<Vec<LauncherInfo>> {
     tauri::async_runtime::spawn_blocking(detect_os_launchers)
         .await
         .map_err(|e| AppError::new("task_join_error", e.to_string()))
+}
+
+#[tauri::command]
+pub async fn set_dialect_mode(
+    app: AppHandle,
+    enabled: bool,
+    input_dialect: String,
+    target_shell: String,
+) -> AppResult<()> {
+    let app_for_emit = app.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let cfg_mgr = app.state::<ConfigManager>();
+        let current = cfg_mgr.get();
+        let mut next = current.config;
+        next.dialect.enabled = enabled;
+        next.dialect.input_dialect = input_dialect;
+        next.dialect.target_shell = target_shell;
+        cfg_mgr.update(next, Some(&current.revision))
+    })
+    .await
+    .map_err(|e| AppError::new("task_join_error", e.to_string()))??;
+    // ConfigManager::update notifies watch_tx, driving DialectManager (single owner).
+    let _ = app_for_emit.emit("config://updated", res);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn confirm_pending_command(
+    app: AppHandle,
+    confirmation_id: String,
+    decision: ConfirmDecision,
+) -> AppResult<()> {
+    tokio::task::spawn_blocking(move || {
+        app.state::<DialectManager>().confirm_pending_command(
+            &app.state::<PtyManager>(),
+            &confirmation_id,
+            decision,
+        )
+    })
+    .await
+    .map_err(|e| AppError::new("task_join_error", e.to_string()))?
 }

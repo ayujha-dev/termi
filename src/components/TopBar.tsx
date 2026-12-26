@@ -197,6 +197,7 @@ export function TopBar({
       cwd={fullCwd}
       ptyId={activeLeaf.ptyId}
       isRemote={activeLeaf.isRemote}
+      promptState={activeLeaf.promptState}
       anchorAlign={isWindows ? "left" : "right"}
       solidSurface={solidSurface}
       fontFamily={fontFamily}

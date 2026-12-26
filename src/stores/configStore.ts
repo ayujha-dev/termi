@@ -42,7 +42,7 @@ const DEFAULT_CONFIG: AppConfig = {
     enabled: false,
     input_dialect: "powershell",
     target_shell: "auto",
-    raw_prefix: "\\",
+    raw_prefix: "::",
     confirm_destructive: true,
     show_inline_hint: true,
     custom_rules: [],

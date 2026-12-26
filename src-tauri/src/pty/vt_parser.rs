@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use serde::Serialize;
 use url::Url;
@@ -24,6 +25,8 @@ pub struct PtyStateSnapshot {
     pub is_remote: bool,
     pub prompt_state: PromptState,
     pub in_alt_screen: bool,
+    #[serde(skip_serializing)]
+    pub bracketed_paste: bool,
     pub prompt_seq: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_exit_code: Option<i32>,
@@ -70,11 +73,12 @@ impl VtParser {
                 .collect(),
             state: PtyStateSnapshot {
                 pty_id,
-                cwd: initial_cwd,
+                cwd: canonicalize_cwd(&initial_cwd),
                 host: None,
                 is_remote: false,
                 prompt_state: PromptState::Prompt,
                 in_alt_screen: false,
+                bracketed_paste: false,
                 prompt_seq: 0,
                 last_exit_code: None,
             },
@@ -106,9 +110,10 @@ impl VtParser {
                         self.mode = ParserMode::Csi;
                     }
                     b'c' => {
-                        // RIS (Full Reset) clears alt-screen mode.
-                        if self.state.in_alt_screen {
+                        // RIS (Full Reset) clears alt-screen and bracketed paste modes.
+                        if self.state.in_alt_screen || self.state.bracketed_paste {
                             self.state.in_alt_screen = false;
+                            self.state.bracketed_paste = false;
                             self.dirty = true;
                         }
                         self.mode = ParserMode::Ground;
@@ -199,11 +204,12 @@ impl VtParser {
         let Some(decoded) = decode_osc7(payload, &self.local_hosts) else {
             return;
         };
-        if self.state.cwd != decoded.path
+        let canonical = canonicalize_cwd(&decoded.path);
+        if self.state.cwd != canonical
             || self.state.host != decoded.host
             || self.state.is_remote != decoded.is_remote
         {
-            self.state.cwd = decoded.path;
+            self.state.cwd = canonical;
             self.state.host = decoded.host;
             self.state.is_remote = decoded.is_remote;
             self.dirty = true;
@@ -255,15 +261,23 @@ impl VtParser {
         let Some(rest) = params.strip_prefix('?') else {
             return;
         };
-        let is_alt_param = rest
-            .split(';')
-            .any(|p| matches!(p, "1049" | "1047" | "47"));
-        if is_alt_param {
-            let active = final_byte == b'h';
-            if self.state.in_alt_screen != active {
-                self.state.in_alt_screen = active;
-                self.dirty = true;
+        let active = final_byte == b'h';
+        let mut alt_hit = false;
+        let mut bp_hit = false;
+        for p in rest.split(';') {
+            match p {
+                "1049" | "1047" | "47" => alt_hit = true,
+                "2004" => bp_hit = true,
+                _ => {}
             }
+        }
+        if alt_hit && self.state.in_alt_screen != active {
+            self.state.in_alt_screen = active;
+            self.dirty = true;
+        }
+        if bp_hit && self.state.bracketed_paste != active {
+            self.state.bracketed_paste = active;
+            self.dirty = true;
         }
     }
 }
@@ -298,7 +312,7 @@ pub fn decode_osc7(payload: &str, local_hosts: &[String]) -> Option<DecodedOsc7>
     };
 
     let raw_path = percent_decode(parsed.path())?;
-    let normalized = normalize_osc7_path(&raw_path);
+    let normalized = canonicalize_cwd(&raw_path);
 
     Some(DecodedOsc7 {
         path: normalized,
@@ -365,39 +379,98 @@ fn normalize_osc7_path(path: &str) -> String {
     path.to_string()
 }
 
-fn detect_local_hosts() -> Vec<String> {
-    let mut hosts = vec!["localhost".to_string()];
-    if let Ok(h) = std::env::var("HOSTNAME") {
-        if !h.is_empty() {
-            hosts.push(h.clone());
-            if let Some(short) = h.split('.').next() {
-                hosts.push(short.to_string());
+pub fn canonicalize_cwd(path: &str) -> String {
+    let slashed = path.replace('\\', "/");
+    let normalized = normalize_osc7_path(&slashed);
+    if normalized.len() > 1 && normalized.ends_with('/') {
+        let is_win_root = normalized.len() == 3
+            && normalized.as_bytes()[0].is_ascii_alphabetic()
+            && normalized.as_bytes()[1] == b':';
+        if !is_win_root {
+            let trimmed = normalized.trim_end_matches('/');
+            return if trimmed.is_empty() {
+                "/".to_string()
+            } else {
+                trimmed.to_string()
+            };
+        }
+    }
+    normalized
+}
+
+#[cfg(target_os = "macos")]
+fn cached_macos_local_hostname() -> Option<String> {
+    static LOCAL_HOSTNAME: OnceLock<Option<String>> = OnceLock::new();
+    LOCAL_HOSTNAME
+        .get_or_init(|| {
+            let output = std::process::Command::new("scutil")
+                .args(["--get", "LocalHostName"])
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .output()
+                .ok()?;
+            if !output.status.success() {
+                return None;
             }
-        }
-    }
-    if let Ok(h) = std::env::var("COMPUTERNAME") {
-        if !h.is_empty() {
-            hosts.push(h);
-        }
-    }
-    #[cfg(unix)]
-    {
-        let mut buf = [0u8; 256];
-        // SAFETY: passing a valid buffer of length buf.len() to gethostname.
-        let rc = unsafe { libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len()) };
-        if rc == 0 {
-            let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-            if let Ok(name) = std::str::from_utf8(&buf[..end]) {
-                if !name.is_empty() {
-                    hosts.push(name.to_string());
-                    if let Some(short) = name.split('.').next() {
+            let name = String::from_utf8(output.stdout).ok()?.trim().to_string();
+            if name.is_empty() {
+                None
+            } else {
+                Some(name)
+            }
+        })
+        .clone()
+}
+
+fn detect_local_hosts() -> Vec<String> {
+    static LOCAL_HOSTS: OnceLock<Vec<String>> = OnceLock::new();
+    LOCAL_HOSTS
+        .get_or_init(|| {
+            let mut hosts = vec![
+                "localhost".to_string(),
+                "127.0.0.1".to_string(),
+                "::1".to_string(),
+            ];
+            if let Ok(h) = std::env::var("HOSTNAME") {
+                if !h.is_empty() {
+                    hosts.push(h.clone());
+                    if let Some(short) = h.split('.').next() {
                         hosts.push(short.to_string());
                     }
                 }
             }
-        }
-    }
-    hosts
+            if let Ok(h) = std::env::var("COMPUTERNAME") {
+                if !h.is_empty() {
+                    hosts.push(h);
+                }
+            }
+            #[cfg(unix)]
+            {
+                let mut buf = [0u8; 256];
+                // SAFETY: passing a valid buffer of length buf.len() to gethostname.
+                let rc = unsafe {
+                    libc::gethostname(buf.as_mut_ptr() as *mut libc::c_char, buf.len())
+                };
+                if rc == 0 {
+                    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                    if let Ok(name) = std::str::from_utf8(&buf[..end]) {
+                        if !name.is_empty() {
+                            hosts.push(name.to_string());
+                            if let Some(short) = name.split('.').next() {
+                                hosts.push(short.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if let Some(local_name) = cached_macos_local_hostname() {
+                hosts.push(format!("{local_name}.local"));
+                hosts.push(local_name);
+            }
+            hosts
+        })
+        .clone()
 }
 
 #[cfg(test)]
@@ -467,5 +540,27 @@ mod tests {
         // Parser should recover cleanly in Ground state.
         let s = parser.feed(b"\x1b]7;file://localhost/tmp/ok\x07").unwrap();
         assert_eq!(s.cwd, "/tmp/ok");
+    }
+
+    #[test]
+    fn canonicalize_cwd_normalizes_slashes_and_trailing_slash() {
+        assert_eq!(canonicalize_cwd("/Users/dev/proj/"), "/Users/dev/proj");
+        assert_eq!(canonicalize_cwd("/"), "/");
+        assert_eq!(canonicalize_cwd("///"), "/");
+        assert_eq!(canonicalize_cwd(r"C:\Users\dev\proj\"), "C:/Users/dev/proj");
+        assert_eq!(canonicalize_cwd(r"C:\"), "C:/");
+        assert_eq!(canonicalize_cwd("/C:/Users/dev/"), "C:/Users/dev");
+    }
+
+    #[test]
+    fn tracks_bracketed_paste_mode_and_resets_on_ris() {
+        let mut parser = VtParser::with_local_hosts("p1".into(), "/tmp".into(), vec![]);
+        assert!(!parser.snapshot().bracketed_paste);
+        let s = parser.feed(b"\x1b[?2004h").unwrap();
+        assert!(s.bracketed_paste);
+        let s = parser.feed(b"\x1b[?2004l").unwrap();
+        assert!(!s.bracketed_paste);
+        assert!(parser.feed(b"\x1b[?2004h").unwrap().bracketed_paste);
+        assert!(!parser.feed(b"\x1bc").unwrap().bracketed_paste);
     }
 }

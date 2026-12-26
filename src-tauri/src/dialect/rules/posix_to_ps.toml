@@ -1,0 +1,131 @@
+[[rules]]
+id = "posix-ls"
+match = "ls"
+replace = "Get-ChildItem"
+safety = "safe"
+explanation = "List directory entries"
+[rules.flags]
+"-la" = "-Force"
+"-al" = "-Force"
+"-a" = "-Force"
+"-l" = ""
+"-R" = "-Recurse"
+"-1" = "-Name"
+
+[[rules]]
+id = "posix-pwd"
+match = "pwd"
+replace = "Get-Location"
+safety = "safe"
+explanation = "Print working directory"
+
+[[rules]]
+id = "posix-cat"
+match = "cat"
+replace = "Get-Content"
+safety = "safe"
+explanation = "Read file contents"
+
+[[rules]]
+id = "posix-grep"
+match = "grep"
+replace = "Select-String"
+safety = "safe"
+explanation = "Search text in files"
+[rules.flags]
+"-F" = "-SimpleMatch"
+"-l" = "-List"
+"-r" = ""
+"-R" = ""
+
+[[rules]]
+id = "posix-clear"
+match = "clear"
+replace = "Clear-Host"
+safety = "safe"
+explanation = "Clear terminal screen"
+
+[[rules]]
+id = "posix-touch"
+match = "touch"
+replace = "New-Item -ItemType File -Force"
+safety = "mutating"
+explanation = "Create or update file"
+
+[[rules]]
+id = "posix-mkdir"
+match = "mkdir"
+replace = "New-Item -ItemType Directory -Force"
+safety = "mutating"
+explanation = "Create directory"
+[rules.flags]
+"-p" = ""
+
+[[rules]]
+id = "posix-cp"
+match = "cp"
+replace = "Copy-Item"
+safety = "mutating"
+explanation = "Copy files or directories"
+[rules.flags]
+"-r" = "-Recurse"
+"-R" = "-Recurse"
+"-rf" = "-Recurse -Force"
+"-f" = "-Force"
+
+[[rules]]
+id = "posix-mv"
+match = "mv"
+replace = "Move-Item"
+safety = "mutating"
+explanation = "Move or rename files"
+[rules.flags]
+"-f" = "-Force"
+
+[[rules]]
+id = "posix-rm"
+match = "rm"
+replace = "Remove-Item"
+safety = "destructive"
+explanation = "Delete files or directories"
+[rules.flags]
+"-r" = "-Recurse"
+"-R" = "-Recurse"
+"-f" = "-Force"
+"-rf" = "-Recurse -Force"
+"-fr" = "-Recurse -Force"
+
+[[rules]]
+id = "posix-which"
+match = "which"
+replace = "Get-Command"
+safety = "safe"
+explanation = "Locate a command"
+
+[[rules]]
+id = "posix-ps"
+match = "ps"
+replace = "Get-Process"
+safety = "safe"
+explanation = "List running processes"
+
+[[rules]]
+id = "posix-export"
+match = "export"
+replace = "Set-Item"
+safety = "mutating"
+explanation = "Set environment variable"
+
+[[rules]]
+id = "posix-head"
+match = "head"
+replace = "Get-Content -TotalCount"
+safety = "safe"
+explanation = "Show first lines of file"
+
+[[rules]]
+id = "posix-tail"
+match = "tail"
+replace = "Get-Content -Tail"
+safety = "safe"
+explanation = "Show last lines of file"

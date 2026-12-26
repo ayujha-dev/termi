@@ -1,0 +1,167 @@
+[[rules]]
+id = "ps-get-childitem"
+match = "Get-ChildItem"
+aliases = ["gci"]
+replace = "ls"
+safety = "safe"
+explanation = "List directory entries"
+[rules.flags]
+"-Force" = "-la"
+"-Recurse" = "-R"
+"-Name" = "-1"
+"-Directory" = "-d */"
+"-File" = "-p"
+
+[[rules]]
+id = "ps-get-location"
+match = "Get-Location"
+aliases = ["gl"]
+replace = "pwd"
+safety = "safe"
+explanation = "Print working directory"
+
+[[rules]]
+id = "ps-set-location"
+match = "Set-Location"
+aliases = ["sl"]
+replace = "cd"
+safety = "safe"
+explanation = "Change directory"
+
+[[rules]]
+id = "ps-get-content"
+match = "Get-Content"
+aliases = ["gc"]
+replace = "cat"
+safety = "safe"
+explanation = "Read file contents"
+[rules.flags]
+"-Head" = "-n"
+"-TotalCount" = "-n"
+
+[[rules]]
+id = "ps-select-string"
+match = "Select-String"
+aliases = ["sls"]
+replace = "grep"
+safety = "safe"
+explanation = "Search text in files"
+[rules.flags]
+"-CaseSensitive" = ""
+"-SimpleMatch" = "-F"
+"-List" = "-l"
+
+[[rules]]
+id = "ps-clear-host"
+match = "Clear-Host"
+aliases = ["cls"]
+replace = "clear"
+safety = "safe"
+explanation = "Clear terminal screen"
+
+[[rules]]
+id = "ps-write-output"
+match = "Write-Output"
+replace = "printf '%s\\n'"
+safety = "safe"
+explanation = "Write text output"
+
+[[rules]]
+id = "ps-copy-item"
+match = "Copy-Item"
+aliases = ["cpi"]
+replace = "cp"
+safety = "mutating"
+explanation = "Copy files or directories"
+[rules.flags]
+"-Recurse" = "-r"
+"-Force" = "-f"
+
+[[rules]]
+id = "ps-move-item"
+match = "Move-Item"
+aliases = ["mi"]
+replace = "mv"
+safety = "mutating"
+explanation = "Move or rename files"
+[rules.flags]
+"-Force" = "-f"
+
+[[rules]]
+id = "ps-new-item-dir"
+match = "New-Item -ItemType Directory"
+replace = "mkdir -p"
+safety = "mutating"
+explanation = "Create directory"
+
+[[rules]]
+id = "ps-new-item"
+match = "New-Item"
+aliases = ["ni"]
+replace = "touch"
+safety = "mutating"
+explanation = "Create empty file"
+
+[[rules]]
+id = "ps-remove-item"
+match = "Remove-Item"
+aliases = ["ri", "del", "erase", "rd"]
+replace = "rm"
+safety = "destructive"
+explanation = "Delete files or directories"
+[rules.flags]
+"-Recurse" = "-r"
+"-r" = "-r"
+"-Force" = "-f"
+"-fo" = "-f"
+"-f" = "-f"
+
+[[rules]]
+id = "ps-stop-process"
+match = "Stop-Process"
+aliases = ["spps"]
+replace = "kill"
+safety = "destructive"
+explanation = "Stop a running process"
+[rules.flags]
+"-Force" = "-9"
+"-Id" = ""
+"-Name" = ""
+
+[[rules]]
+id = "ps-get-process"
+match = "Get-Process"
+aliases = ["gps"]
+replace = "ps aux"
+safety = "safe"
+explanation = "List running processes"
+
+[[rules]]
+id = "ps-test-path"
+match = "Test-Path"
+replace = "test -e"
+safety = "safe"
+explanation = "Check if path exists"
+
+[[rules]]
+id = "ps-get-command"
+match = "Get-Command"
+aliases = ["gcm"]
+replace = "command -v"
+safety = "safe"
+explanation = "Locate a command"
+
+[[rules]]
+id = "ps-set-content"
+match = "Set-Content"
+aliases = ["sc"]
+replace = "tee"
+safety = "mutating"
+explanation = "Write content to file"
+
+[[rules]]
+id = "ps-where-object"
+match = "Where-Object"
+replace = "grep"
+safety = "safe"
+explanation = "Filter pipeline lines"

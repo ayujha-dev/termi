@@ -12,6 +12,7 @@ import {
   type GitActionResult,
   type GitDriftResult,
   type GitStatus,
+  type PromptState,
 } from "../lib/ipc";
 import { useConfigStore } from "../stores/configStore";
 
@@ -20,6 +21,7 @@ interface GitPillProps {
   cwd: string;
   ptyId: string | null;
   isRemote: boolean;
+  promptState: PromptState;
   anchorAlign: "left" | "right";
   solidSurface: boolean;
   fontFamily: string;
@@ -34,6 +36,7 @@ export function GitPill({
   cwd,
   ptyId,
   isRemote,
+  promptState,
   anchorAlign,
   solidSurface,
   fontFamily,
@@ -54,9 +57,13 @@ export function GitPill({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  const activeKeyRef = useRef<string>("");
+  const prevPaneIdRef = useRef<string>(paneId);
+  const prevPromptStateRef = useRef<PromptState>(promptState);
 
   const effectiveCwd = cwd && cwd !== "~" ? cwd : null;
   const hasStatus = status !== null;
+  activeKeyRef.current = `${paneId}:${effectiveCwd ?? ""}:${isRemote}:${gitCfg.enabled}`;
 
   useEffect(() => {
     onGitRepoChange?.(hasStatus && !isRemote);
@@ -126,17 +133,55 @@ export function GitPill({
     [gitCfg.enabled, isRemote, effectiveCwd, hasStatus, paneId, onNotice]
   );
 
-  // Trigger lightweight ls-remote drift check on window focus (backend enforces cooldown).
+  const refreshLocalStatus = useCallback(async () => {
+    if (!gitCfg.enabled || isRemote || !effectiveCwd) return;
+    const expectedKey = `${paneId}:${effectiveCwd}:${isRemote}:${gitCfg.enabled}`;
+    try {
+      const next = await watchRepo(paneId, effectiveCwd);
+      if (activeKeyRef.current === expectedKey) {
+        setStatus(next);
+      }
+    } catch {
+      // Ignore transient refresh failures.
+    }
+  }, [gitCfg.enabled, isRemote, effectiveCwd, paneId]);
+
+  // Refresh local Git status on OSC 133;D (command finished: running -> prompt).
   useEffect(() => {
-    if (!gitCfg.enabled || !gitCfg.remote_drift_on_focus || isRemote || !hasStatus) {
+    const samePane = prevPaneIdRef.current === paneId;
+    const commandFinished =
+      samePane &&
+      prevPromptStateRef.current === "running" &&
+      promptState === "prompt";
+    prevPaneIdRef.current = paneId;
+    prevPromptStateRef.current = promptState;
+
+    if (commandFinished && gitCfg.enabled && !isRemote && effectiveCwd) {
+      void refreshLocalStatus();
+    }
+  }, [paneId, promptState, gitCfg.enabled, isRemote, effectiveCwd, refreshLocalStatus]);
+
+  // Refresh local status and trigger lightweight ls-remote drift check on window focus.
+  useEffect(() => {
+    if (!gitCfg.enabled || isRemote || !hasStatus) {
       return;
     }
     const onFocus = () => {
-      void runDriftCheck(false);
+      void refreshLocalStatus();
+      if (gitCfg.remote_drift_on_focus) {
+        void runDriftCheck(false);
+      }
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [gitCfg.enabled, gitCfg.remote_drift_on_focus, isRemote, hasStatus, runDriftCheck]);
+  }, [
+    gitCfg.enabled,
+    gitCfg.remote_drift_on_focus,
+    isRemote,
+    hasStatus,
+    refreshLocalStatus,
+    runDriftCheck,
+  ]);
 
   // Close popover on outside click or Escape.
   useEffect(() => {

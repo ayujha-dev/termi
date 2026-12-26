@@ -24,11 +24,11 @@
 | PTY Backend | **`portable-pty` + `tokio`** | Unified Rust PTY layer over macOS Unix PTYs and Windows ConPTY, with blocking I/O isolated on dedicated `std::thread` workers. |
 | Git Radar | **System `git` binary + `notify`** | Inherits SSH keys, macOS Keychain, and Windows Credential Manager; avoids `libgit2` auth failures. Non-interactive env flags + hard timeouts prevent hangs. |
 | Config & Secrets | **`toml` + `serde` + `serde_ignored` + `keyring`** | Hot-reloading `~/.config/termi/config.toml` (starting M3; load-once in M1) paired with OS Keychain / Windows Credential Manager (`service = "com.termi.app"`). |
-| Local Dialect IPC | **Per-session POSIX FIFO pair (macOS) / Named Pipe (Windows)** | Zero extra crate/binary, zero subprocess spawning per command, avoids macOS `SUN_LEN` (104-byte) socket path cap; Zsh uses pure builtins, PowerShell uses pre-warmed `NamedPipeClientStream`. |
+| Local Dialect IPC | **Per-session POSIX FIFO pair (macOS) / Named Pipe (Windows)** | Zero extra crate/binary, zero subprocess spawning per command, avoids macOS `SUN_LEN` (104-byte) socket path cap; Zsh uses pure builtins, PowerShell uses a lazy async `NamedPipeClientStream` (`PipeOptions::Asynchronous` + `Task.WhenAny` timeout). Session 128-bit token comes from the OS CSPRNG (`/dev/urandom` on Unix, `BCryptGenRandom` on Windows). |
 | AI Client | **`reqwest` (`rustls-tls`, `stream`, `default-features = false`)** | Two wire formats only: `openai_compat` (covers Ollama via `http://localhost:11434/v1`) and `anthropic`. Never in the command hot path. |
 
 **Locked Rust crates per milestone (no hedged alternatives):**
-- **M1:** `tauri` (`2`, native `window.effects`), `tauri-plugin-os`, `tauri-plugin-opener`, `tauri-plugin-clipboard-manager`, `portable-pty`, `tokio`, `serde`, `serde_json`, `toml`, `serde_ignored`, `thiserror`, `dirs` (home dir only — **never** `config_dir()`), `sha2`; Windows-only: `windows-sys` (`Win32_System_JobObjects`, `Win32_Foundation`, `Win32_System_Threading`).
+- **M1:** `tauri` (`2`, native `window.effects`), `tauri-plugin-os`, `tauri-plugin-opener`, `tauri-plugin-clipboard-manager`, `portable-pty`, `tokio` (`rt-multi-thread`, `sync`, `macros`, `time`, `net`, `io-util`), `serde`, `serde_json`, `toml`, `serde_ignored`, `thiserror`, `dirs` (home dir only — **never** `config_dir()`), `sha2`; Windows-only: `windows-sys` (`Win32_System_JobObjects`, `Win32_Foundation`, `Win32_System_Threading`, `Win32_Security`, `Win32_Security_Authorization`, `Win32_Security_Cryptography`, `Win32_System_Pipes`, `Win32_Storage_FileSystem`, `Win32_System_IO`).
 - **M2:** `which`, `url` (for `OSC 7` `file://` decoding).
 - **M3:** `notify` (shared by Git watcher + `config.toml` hot-reload).
 - **M4:** `keyring`, `reqwest` (`rustls-tls`, `stream`, `default-features = false`).
@@ -109,16 +109,20 @@
 - **Disabled by default.** Zero IPC traffic and zero execution overhead when Off.
 - **v1 automatic accept-line scope:** **Zsh (`zle` `accept-line`)** and **PowerShell (`PSReadLine` `Enter`)** — covering `PS -> zsh` on macOS and `Bash/Zsh -> pwsh` on Windows. Automatic Bash `bind -x`, Git Bash, WSL, and Fish interception are deferred post-v1 (prevents bracketed-paste, `Ctrl+R`, multiline, and vi-mode breakage). If another plugin overwrites our widget, detect the conflict and surface a quiet "Dialect paused" status instead of fighting the editor.
 - **Transport (zero extra binaries/crates):**
-  - **macOS (Zsh):** Per-session FIFO pair inside `<app_temp>/termi-shims/<pid>-<session_id>/` (`in.fifo` / `out.fifo`, mode `0600`), opened lazily once when dialect toggles On (`exec {fd_w}>... {fd_r}<...` in Zsh; `O_RDWR | O_NONBLOCK` in Rust). Pure builtins `printf` + `read -r -t 0.025`.
-  - **Windows (PowerShell):** Pre-warmed in-process `NamedPipeClientStream` on `\\.\pipe\termi-<pid>-<rand>` (`first_pipe_instance(true)`, `reject_remote_clients(true)`, current-user DACL, 100 ms read deadline).
+  - **macOS (Zsh):** Per-session FIFO pair inside `<app_temp>/termi-shims/<pid>-<pty_id>/` (`in.fifo` / `out.fifo`, mode `0600`). Opened in Rust with `O_RDWR | O_NONBLOCK` + `poll()` + shutdown self-pipe (never busy-spin). Zsh opens **only** after `<shim_dir>/dialect.on` sentinel exists using `zmodload zsh/system` `sysopen -o cloexec,nonblock -w -u fd_w` / `-r -u fd_r` (prevents FD leaks into child processes and eliminates open hangs). Pure builtins `printf` + `IFS= read -r -t 0.025` (max Zsh frame 16 KB).
+  - **Windows (PowerShell):** Generation-named pipe `\\.\pipe\termi-<pid>-<gen>-<rand>` (`first_pipe_instance(true)` never collides across Off→On toggles, `reject_remote_clients(true)`, current-user DACL). PowerShell opens with `PipeOptions::Asynchronous` and enforces deadlines via `Task.WhenAny(readTask, delayTask)` (disposing/reconnecting on timeout). Dialect `PSReadLine` module loads lazily when enabled via `[ScriptBlock]::Create((Get-Content -Raw $path))` with a minimal PS 5.1-safe JSON escaper/parser (no `System.Text.Json`).
+- **Correlation, lifecycle & compatibility matrix:**
+  - Monotonic **`reqId`** on every request & response JSON frame. Before sending, Zsh drains stale bytes (`while IFS= read -r -t 0 -u $fd_r _discard; do :; done`) and loops until `resp.reqId == sent.reqId` or deadline expires.
+  - Explicit **`(input_dialect, pane.shell_kind)` matrix:** v1 translates `powershell -> zsh`, `zsh -> pwsh|powershell`, and `bash -> pwsh|powershell`. Unsupported pairings or `input_dialect == shell_kind` silently pass through with a muted pill badge.
+  - On live **On → Off**, Rust sends a `"disable"` response action (flushed before teardown) so hooks unhook cleanly without a timeout error.
 - **Pipeline (target < 5 ms local):**
-  1. Skip immediately if dialect Off, line starts with `rawPrefix` (default `\\` — avoids Bash/Zsh `!` history expansion collisions), nested subshell (`TERMI_SHIM_PID != $$`), or Rust-tracked `inAltScreen || promptState != "prompt"`.
-  2. Quote-aware lexer + deterministic TOML rule tables (`ps_to_posix.toml`, `posix_to_ps.toml`) + directional `custom_rules` (cannot downgrade built-in `destructive` rules).
+  1. Skip immediately if dialect Off, line starts with non-empty `raw_prefix` (default `"::"` — avoids POSIX `\rm`, Windows UNC `\\server\share`, and Bash/Zsh `!` history expansion collisions; empty string warns and is ignored), nested subshell (`ZSH_SUBSHELL != 0 || $$ != _termi_shim_pid`), multiline/completion context (`$PREBUFFER != "" || $CONTEXT != "start"` / PS `Parser::ParseInput` incomplete tokens), or Rust-tracked `inAltScreen || promptState == "running"` (allows both `"prompt"` and `"input"`).
+  2. Quote-aware lexer + deterministic TOML rule tables (`ps_to_posix.toml`, `posix_to_ps.toml`) + directional `custom_rules`.
   3. Path & env-var rewriter (`\` ↔ `/`, `$env:FOO` ↔ `$FOO`, `~`, quoted paths with spaces).
-  4. Recursive safety classifier (`safe` | `mutating` | `destructive`): inspects wrappers (`sudo`, `env`, `command`, `xargs`, `find -delete/-exec`, `sh -c`, `pwsh -c`, `iex`, `| sh`), command substitutions, PowerShell aliases (`ri`, `rd`, `spps`), destructive `git` flags (`reset --hard`, `clean -fd`, `push --force`, `branch -D`), `dd`, `mkfs`, `pkill`, `killall`, `taskkill /F`. **Explicit disclaimer:** best-effort defense-in-depth, not a security sandbox.
-  5. **Failure policy (resolved):** When `inputDialect != targetShell` and IPC times out (> 25 ms) or fails, **fail closed to editable prompt** (never execute untranslated cross-dialect commands silently; keep line in edit buffer, print 1 muted line, set one-shot `TERMI_BYPASS_NEXT=1` so pressing Enter again runs raw). Fail open only when `inputDialect == targetShell`.
-  6. **Confirmation state machine:** Single pending confirmation per `ptyId`, bound to `(confirmationId, ptyId, promptSeq, cwd, exactLine)`, 60 s TTL. On `action: "confirm"`, shell clears edit buffer (`BUFFER=""` + reset prompt / `RevertLine()`). Rust stores a one-shot approved-command bypass matched atomically on `(ptyId, promptSeq, cwd, !inAltScreen, exactLine)` so `Run` never loops and `Run Raw` never re-translates. Emit `dialect://confirm_dismissed` on TTL, supersede, prompt change, or PTY exit.
-  7. **History semantics:** Record the actually executed command (translated command on `replace`/`run_translated`, raw on `rawPrefix`/`run_raw`) so native shell history stays valid.
+  4. Recursive safety classifier (`safe` | `mutating` | `destructive`): computes **`final_safety = max(classify(original), rule_safety, classify(rewritten))`** so custom rules can never smuggle destructive commands as `safe`. Normalizes unquoted backslashes, adjacent quoted fragments, basenames (`/bin/rm` → `rm`), wrappers (`sudo`, `env`, `command`, `exec`, `nohup`, `timeout`, `xargs`, `find -delete/-exec`, `sh -c`, `pwsh -c`, `iex`, `| sh`/`| bash`), opaque eval/interpreters (`eval`, `-EncodedCommand`/`-ec`), PowerShell aliases/abbreviations (`ri -r -fo`, `spps`), destructive `git` flags (`-C . reset --hard`, `-c k=v push -f`, `clean -xdf`, `branch -D`), `dd`, `mkfs`, `pkill`, `killall`, `taskkill /F`. **Explicit disclaimer:** best-effort defense-in-depth, not a security sandbox.
+  5. **Failure policy (resolved):** When `inputDialect != targetShell` and IPC times out (> 25 ms Zsh / > 60 ms Windows) or fails, **fail closed to editable prompt** (keep line in edit buffer, print 1 muted line, bind one-shot bypass strictly to `_termi_bypass_line="$BUFFER"` with a **10 s TTL**, cleared on `zle-line-init`, `Ctrl+C`, empty line, or edit). After **3 consecutive failures**, auto-pause dialect for that pane with a muted notice.
+  6. **Confirmation state machine:** Bound to unique **`ptyInstanceId`** (generated per `spawn()`), shell **`bufRevision`** (incremented on `zle-line-init`, `Ctrl+C`, edits), `cwd` (canonicalized), and `exactLine`, with 60 s TTL. On `action: "confirm"`, shell saves `_termi_saved_buf="$BUFFER"` before clearing (restores it on `Cancel`). On `Ctrl+C` or edit while pending, shell notifies Rust to emit `dialect://confirm_dismissed { reason: "prompt_changed" }`. `PtyManager::write_if_state_matches(...)` locks `session.state` atomically. `Run` / `Run Raw` executes directly via the active confirmation handler without re-entering translation IPC; multiline commands are wrapped with bracketed paste (`\x1b[200~...\x1b[201~`) when `?2004h` is active (or normalized for direct shell execution) and preceded by the shell bypass guard when applicable. `dialect://hint` is suppressed during one-shot bypass executions and raw-prefix passthrough. Stale `confirm_pending_command` calls return typed `AppError` codes: `confirmation_expired`, `confirmation_superseded`, or `prompt_changed`.
+  7. **History semantics:** Record the actually executed command (`print -s -- "$cmd"` in Zsh; `PSConsoleHostReadLine` replacement in PS) so native shell history stays valid.
 
 ### 3.6 Customization (`config.toml` + Settings UI)
 - Canonical path: `~/.config/termi/config.toml` (`$XDG_CONFIG_HOME/termi/config.toml` when set and absolute; **never** `dirs::config_dir()`).
@@ -167,12 +171,14 @@ type SummaryEvent =
   | { type: "error"; code: string; message: string };
 
 interface TranslationResponse {
-  action: "pass" | "replace" | "confirm";
+  reqId: number;
+  action: "pass" | "replace" | "confirm" | "disable";
   rewritten?: string;
   safety: "safe" | "mutating" | "destructive";
   explanation?: string;
   hint?: string;
   confirmationId?: string;
+  promptSeq?: number;
 }
 ```
 
@@ -199,7 +205,7 @@ interface TranslationResponse {
 | `open_conflicts_in_editor` | `{ cwd, editorId? }` | `()` | M3 |
 | `detect_launchers` | `{}` | `LauncherInfo[]` | M3 |
 | `set_dialect_mode` | `{ enabled, inputDialect, targetShell }` (global, persisted) | `()` | M4 |
-| `confirm_pending_command` | `{ confirmationId, decision: "run_translated" \| "run_raw" \| "cancel" }` | `()` | M4 |
+| `confirm_pending_command` | `{ confirmationId, decision: "run_translated" \| "run_raw" \| "cancel" }` (returns typed errors: `confirmation_expired`, `confirmation_superseded`, `prompt_changed`) | `()` | M4 |
 | `summarize_session` | `{ summaryId, ptyId, blocks: SummaryBlock[], onEvent: Channel<SummaryEvent> }` | `()` | M4 |
 | `cancel_summary` | `{ summaryId }` | `()` | M4 |
 | `set_ai_api_key` | `{ provider, key: string \| null }` (`null` deletes) | `()` | M4 |
@@ -229,15 +235,15 @@ interface TranslationResponse {
 
 ### 4.4 Local Dialect IPC Schema (Single Canonical Contract)
 
-- **Request** (newline-delimited JSON, max 64 KB):
+- **Request** (newline-delimited JSON, max 16 KB Zsh / 64 KB Windows):
   ```json
-  { "v": 1, "token": "<session-nonce>", "ptyId": "...", "dialect": "powershell", "target": "zsh", "line": "Get-ChildItem -Force", "cwd": "/Users/dev/proj", "promptSeq": 14 }
+  { "v": 1, "reqId": 7, "token": "<csprng-128bit-nonce>", "ptyInstanceId": "...", "dialect": "powershell", "target": "zsh", "line": "Get-ChildItem -Force", "cwd": "/Users/dev/proj", "promptSeq": 14, "bufRevision": 2 }
   ```
-- **Response** (`TranslationResponse`, newline-delimited JSON, constant-time nonce check on Named Pipe):
+- **Response** (`TranslationResponse`, newline-delimited JSON, constant-time nonce check on **both** FIFO and Named Pipe):
   ```json
-  { "action": "replace", "rewritten": "ls -la", "safety": "safe", "hint": "Get-ChildItem -Force -> ls -la" }
+  { "reqId": 7, "action": "replace", "rewritten": "ls -la", "safety": "safe", "hint": "Get-ChildItem -Force -> ls -la", "promptSeq": 14 }
   ```
-- Oversized/malformed frames return `{ "action": "pass", "safety": "safe" }` only if same-dialect, otherwise trigger fail-to-editable-prompt.
+- Token env var is unset immediately after copying into a non-exported shell variable (`_termi_token` / `$script:_termiToken`). Oversized/malformed frames trigger fail-to-editable-prompt when `dialect != target`.
 
 ### 4.5 Process-Tree Termination & Shutdown Order
 - **Windows:** Create Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, assign child PID via `AssignProcessToJobObject`, call `TerminateJobObject` + close handle on `kill_pty`/drop (prevents orphan `pwsh`/`node`/`ssh` children).
@@ -286,10 +292,17 @@ preferred_editor = "auto"     # "auto" | "code" | "zed" | "$EDITOR"
 enabled = false               # ALWAYS false by default
 input_dialect = "powershell"  # "powershell" | "bash" | "zsh"
 target_shell = "auto"         # "auto" | "zsh" | "pwsh" | "powershell"
-raw_prefix = "\\"             # Default avoids Bash/Zsh `!` history expansion collision
+raw_prefix = "::"             # Non-colliding default (avoids POSIX `\rm`, Windows UNC `\\`, and `!` history expansion)
 confirm_destructive = true
 show_inline_hint = true
 # Optional: custom_rules = [{ id = "r1", direction = "ps_to_posix", match = "...", replace = "...", safety = "safe" }]
+# Custom rule match/replace semantics:
+# - `direction`: "ps_to_posix" | "posix_to_ps" | "both"
+# - `match`: command prefix or literal token-sequence pattern (case-insensitive for ps_to_posix, exact for posix_to_ps).
+#   Empty `match` rules emit a config warning and are ignored.
+# - `replace`: replacement prefix/command template; `$args` (or trailing tokens when omitted) appends remaining unconsumed args,
+#   and `$1`, `$2`, ... interpolate positional tokens captured after the matched prefix.
+# - `safety`: "safe" | "mutating" | "destructive" (floor only; recursive classifier computes max(original, rule, rewritten)).
 custom_rules = []
 
 [ai]
@@ -337,7 +350,7 @@ All Phase 0B blocking ambiguities have been resolved in §§2–5 above. Verify 
 2. **M1 Streaming Verification:** Confirm `Channel<InvokeResponseBody>` receives raw `ArrayBuffer` (not JSON array) and `seq 1 100000` stays smooth with immediate interactive keystroke echo.
 3. **M2 Shim Compatibility:** Verify `zsh` 4-file `ZDOTDIR` proxy with `oh-my-zsh`/`starship`/`p10k` and PowerShell `-EncodedCommand` (under ~8191-char cap) under `RemoteSigned` / `Restricted` `ExecutionPolicy` preserving `$?`, `$LASTEXITCODE`, and `$pipestatus`. Verify `ssh` remote hostname triggers `isRemote = true`.
 4. **M3 Git Non-Interactive Auth:** Confirm `ls-remote` never pops SSH passphrase or Windows GCM dialogs and hard timeout kills child `ssh.exe`/`git-remote-https.exe` trees cleanly. Test inside a linked `git worktree` and a submodule.
-5. **M4 Dialect IPC Latency & Safety:** Benchmark POSIX FIFO pair (`zsh`) and pre-warmed `NamedPipeClientStream` (`pwsh`) round-trips end-to-end; verify fail-to-editable-prompt + `TERMI_BYPASS_NEXT=1` when killing the listener mid-session; verify `Run`/`Run Raw`/`Cancel` never loop or inject mid-line after typing or `Ctrl+C`.
+5. **M4 Dialect IPC Latency & Safety:** Benchmark POSIX FIFO pair (`zsh`) and lazy async `NamedPipeClientStream` (`pwsh`) round-trips end-to-end; verify fail-to-editable-prompt + bound `_termi_bypass_line` (10 s TTL) when killing the listener mid-session; verify `Run`/`Run Raw`/`Cancel` never loop or inject mid-line after typing or `Ctrl+C`, and verify `dialect://hint` is suppressed during bypass.
 
 ---
 
@@ -379,4 +392,4 @@ termi/
 - **M1:** `cargo check` + `pnpm tsc --noEmit` green; raw binary `Channel` streams `seq 1 100000` smoothly; split panes + background tabs preserve state; `vim` resizes cleanly; `termi` path config loads once.
 - **M2:** `cargo check` + `cargo test` + `pnpm tsc --noEmit` green; `cd` updates CWD pill immediately; `OSC 7` remote SSH guard active; `Cmd+P` / `Ctrl+Shift+P` Directory Dropdown & shell switcher + `Shift`-click `+` work.
 - **M3:** `cargo check` + `pnpm tsc --noEmit` green; HoverRail never triggers `ResizeObserver`; Git watcher deduped across panes & survives atomic renames; worktree + auth-timeout tests pass; `config.toml` hot-reload active.
-- **M4:** `cargo check` + `cargo test` + `pnpm tsc --noEmit` green; zero overhead when dialect is Off; Zsh + PowerShell auto-intercept, fail-to-editable-prompt, `\\` bypass, confirmation guardrails, secret-redacted AI 3-bullet summary (with cancel), and Settings modal all verified.
+- **M4:** `cargo check` + `cargo test` + `pnpm tsc --noEmit` green; zero overhead when dialect is Off; Zsh + PowerShell auto-intercept, fail-to-editable-prompt, `::` default `raw_prefix` bypass, confirmation guardrails, secret-redacted AI 3-bullet summary (with cancel), and Settings modal all verified.

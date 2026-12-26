@@ -97,6 +97,7 @@ export interface ConfigResponse {
 
 export interface SpawnPtyResponse {
   ptyId: string;
+  ptyInstanceId: string;
   shellId: string;
   shellPath: string;
   pid: number | null;
@@ -218,9 +219,19 @@ export async function spawnPty(params: {
   });
 }
 
+const WRITE_PTY_CHUNK_BYTES = 64 * 1024;
+
 export async function writePty(ptyId: string, data: Uint8Array): Promise<void> {
-  // Pass plain byte array for small interactive writes (Tauri v2 Vec<u8> command param).
-  return invoke<void>("write_pty", { ptyId, data: Array.from(data) });
+  if (data.byteLength <= WRITE_PTY_CHUNK_BYTES) {
+    return invoke<void>("write_pty", { ptyId, data: Array.from(data) });
+  }
+  for (let offset = 0; offset < data.byteLength; offset += WRITE_PTY_CHUNK_BYTES) {
+    const slice = data.subarray(
+      offset,
+      Math.min(offset + WRITE_PTY_CHUNK_BYTES, data.byteLength)
+    );
+    await invoke<void>("write_pty", { ptyId, data: Array.from(slice) });
+  }
 }
 
 export async function resizePty(
@@ -458,6 +469,120 @@ export async function listenConfigError(
 ): Promise<UnlistenFn> {
   if (!isTauri()) return () => {};
   return listen<{ message: string }>("config://error", (event) => {
+    handler(event.payload);
+  });
+}
+
+export type DialectAction = "pass" | "replace" | "confirm" | "disable";
+export type SafetyLevel = "safe" | "mutating" | "destructive";
+export type ConfirmDecision = "run_translated" | "run_raw" | "cancel";
+
+export interface TranslationResponse {
+  reqId: number;
+  action: DialectAction;
+  rewritten?: string;
+  safety: SafetyLevel;
+  explanation?: string;
+  hint?: string;
+  confirmationId?: string;
+  promptSeq?: number;
+}
+
+export interface DialectConfirmEvent {
+  confirmationId: string;
+  ptyId: string;
+  promptSeq: number;
+  cwd: string;
+  original: string;
+  rewritten: string;
+  safety: SafetyLevel;
+  explanation?: string;
+}
+
+export type DialectDismissReason =
+  | "expired"
+  | "superseded"
+  | "prompt_changed"
+  | "pty_exit"
+  | "resolved";
+
+export interface DialectConfirmDismissedEvent {
+  confirmationId: string;
+  ptyId: string;
+  reason: DialectDismissReason;
+}
+
+export interface DialectHintEvent {
+  ptyId: string;
+  original: string;
+  rewritten: string;
+}
+
+export interface DialectErrorEvent {
+  ptyId: string;
+  message: string;
+  paused?: boolean;
+}
+
+export async function setDialectMode(
+  enabled: boolean,
+  inputDialect: string,
+  targetShell: string
+): Promise<void> {
+  if (!isTauri()) return;
+  return invoke<void>("set_dialect_mode", {
+    enabled,
+    inputDialect,
+    targetShell,
+  });
+}
+
+export async function confirmPendingCommand(
+  confirmationId: string,
+  decision: ConfirmDecision
+): Promise<void> {
+  if (!isTauri()) return;
+  return invoke<void>("confirm_pending_command", {
+    confirmationId,
+    decision,
+  });
+}
+
+export async function listenDialectConfirm(
+  handler: (event: DialectConfirmEvent) => void
+): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<DialectConfirmEvent>("dialect://confirm", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function listenDialectConfirmDismissed(
+  handler: (event: DialectConfirmDismissedEvent) => void
+): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<DialectConfirmDismissedEvent>(
+    "dialect://confirm_dismissed",
+    (event) => {
+      handler(event.payload);
+    }
+  );
+}
+
+export async function listenDialectHint(
+  handler: (event: DialectHintEvent) => void
+): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<DialectHintEvent>("dialect://hint", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function listenDialectError(
+  handler: (event: DialectErrorEvent) => void
+): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<DialectErrorEvent>("dialect://error", (event) => {
     handler(event.payload);
   });
 }

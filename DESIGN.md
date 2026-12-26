@@ -16,18 +16,34 @@ colors:
   text-muted-light: "rgba(63, 63, 70, 0.78)"
   amber-text-dark: "rgba(245, 198, 112, 0.94)"
   amber-bg-dark: "rgba(217, 155, 48, 0.12)"
+  amber-bg-hover-dark: "rgba(217, 155, 48, 0.19)"
   amber-border-dark: "rgba(217, 155, 48, 0.28)"
   amber-text-light: "rgba(133, 77, 10, 0.96)"
   amber-bg-light: "rgba(217, 146, 28, 0.11)"
+  amber-bg-hover-light: "rgba(217, 146, 28, 0.18)"
   amber-border-light: "rgba(180, 116, 16, 0.28)"
   border-dark: "rgba(255, 255, 255, 0.08)"
   border-strong-dark: "rgba(255, 255, 255, 0.16)"
+  divider-hover-dark: "rgba(255, 255, 255, 0.28)"
+  focus-ring-dark: "rgba(255, 255, 255, 0.09)"
   border-light: "rgba(0, 0, 0, 0.08)"
   border-strong-light: "rgba(0, 0, 0, 0.18)"
+  divider-hover-light: "rgba(0, 0, 0, 0.28)"
+  focus-ring-light: "rgba(0, 0, 0, 0.1)"
   surface-tab-active-dark: "rgba(255, 255, 255, 0.1)"
+  surface-tab-active-border-dark: "rgba(255, 255, 255, 0.1)"
+  surface-tab-hover-dark: "rgba(255, 255, 255, 0.055)"
   surface-tab-active-light: "rgba(0, 0, 0, 0.075)"
+  surface-tab-active-border-light: "rgba(0, 0, 0, 0.08)"
+  surface-tab-hover-light: "rgba(0, 0, 0, 0.045)"
   surface-pill-dark: "rgba(255, 255, 255, 0.06)"
+  surface-pill-hover-dark: "rgba(255, 255, 255, 0.11)"
   surface-pill-light: "rgba(0, 0, 0, 0.05)"
+  surface-pill-hover-light: "rgba(0, 0, 0, 0.095)"
+  kbd-bg-dark: "rgba(255, 255, 255, 0.08)"
+  kbd-bg-light: "rgba(0, 0, 0, 0.06)"
+  selection-dark: "rgba(228, 228, 231, 0.22)"
+  selection-light: "rgba(24, 24, 27, 0.16)"
   window-close-hover: "#c42b1c"
 typography:
   chrome-tab:
@@ -105,7 +121,7 @@ Dark mode is primary with full light-theme parity; both themes stay strictly mon
 
 **Key Characteristics:**
 - Translucent dark/light glass chrome (`blur(18px) saturate(140%)`) with crisp solid opaque fallback when `vibrancy = false` or `opacity = 1.0`.
-- Strict 1 px hairline separation everywhere; zero drop shadows or glowing focus halos.
+- Strict 1 px hairline separation everywhere; zero drop shadows on flat chrome (subtle elevation shadow on Layer 3 floating overlays only).
 - OS-adaptive 38 px titlebar geometry respecting native window controls.
 - Tight, optical typography pairing platform UI sans with user-configured monospace (`JetBrains Mono` default).
 - Full keyboard ergonomics and `prefers-reduced-motion` compliance.

@@ -1,5 +1,6 @@
 pub mod commands;
 pub mod config;
+pub mod dialect;
 pub mod error;
 pub mod git;
 pub mod launchers;
@@ -9,6 +10,7 @@ pub mod shells;
 use tauri::{Manager, RunEvent};
 
 use config::ConfigManager;
+use dialect::DialectManager;
 use git::watcher::GitWatcherPool;
 use git::GitManager;
 use pty::PtyManager;
@@ -18,9 +20,11 @@ use shells::shims::gc_stale_shims;
 pub fn run() {
     gc_stale_shims();
     let config_manager = ConfigManager::load_default();
+    let initial_dialect = config_manager.get().config.dialect;
     let pty_manager = PtyManager::new();
     let git_manager = GitManager::new();
     let git_watcher_pool = GitWatcherPool::new();
+    let dialect_manager = DialectManager::new(initial_dialect);
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_os::init())
@@ -30,7 +34,12 @@ pub fn run() {
         .manage(pty_manager)
         .manage(git_manager)
         .manage(git_watcher_pool)
+        .manage(dialect_manager)
         .setup(|app| {
+            let cfg_rx = app.state::<ConfigManager>().subscribe();
+            let dialect = app.state::<DialectManager>();
+            dialect.attach_app(app.handle().clone());
+            dialect.start_config_subscriber(cfg_rx);
             app.state::<ConfigManager>()
                 .start_watcher(app.handle().clone());
             Ok(())
@@ -54,14 +63,19 @@ pub fn run() {
             commands::git_push,
             commands::open_conflicts_in_editor,
             commands::detect_launchers,
+            commands::set_dialect_mode,
+            commands::confirm_pending_command,
         ])
         .build(tauri::generate_context!())
         .expect("error while building termi application");
 
     app.run(|app_handle, event| {
         if matches!(event, RunEvent::Exit) {
+            // Ordered shutdown: cancel AI streams -> stop config watcher ->
+            // stop git watchers -> close dialect IPC -> kill all PTY trees.
             app_handle.state::<ConfigManager>().stop_watcher();
             app_handle.state::<GitWatcherPool>().stop_all();
+            app_handle.state::<DialectManager>().close_all();
             app_handle.state::<PtyManager>().kill_all();
         }
     });

@@ -27,6 +27,16 @@ function normalizeOsc7Path(rawPath: string): string {
   ) {
     return rawPath.slice(1);
   }
+  // Git Bash MSYS /c/Users/dev -> C:/Users/dev
+  if (
+    rawPath.length >= 2 &&
+    rawPath[0] === "/" &&
+    /[A-Za-z]/.test(rawPath[1]) &&
+    (rawPath.length === 2 || rawPath[2] === "/")
+  ) {
+    const rest = rawPath.slice(2);
+    return rest ? `${rawPath[1].toUpperCase()}:${rest}` : `${rawPath[1].toUpperCase()}:/`;
+  }
   return rawPath;
 }
 

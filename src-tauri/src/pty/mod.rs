@@ -4,7 +4,7 @@ pub mod vt_parser;
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -13,13 +13,16 @@ use std::time::{Duration, Instant};
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
+use crate::config::ConfigManager;
+use crate::dialect::{generate_session_token, DialectManager};
 use crate::error::{AppError, AppResult};
-use crate::shells::shims::{apply_shell_shim, SessionShim};
+use crate::git::watcher::GitWatcherPool;
+use crate::shells::shims::{apply_shell_shim, DialectSpawnEnv, SessionShim};
 use crate::shells::{detect_shells, ShellKind};
 use process_tree::ProcessTreeGuard;
-use vt_parser::{PtyStateSnapshot, VtParser};
+use vt_parser::{canonicalize_cwd, PtyStateSnapshot, VtParser};
 
 const BATCH_FLUSH_BYTES: usize = 16 * 1024;
 const BATCH_FLUSH_INTERVAL: Duration = Duration::from_millis(10);
@@ -32,10 +35,13 @@ pub const MAX_COLS: u16 = 500;
 pub const MIN_ROWS: u16 = 1;
 pub const MAX_ROWS: u16 = 300;
 
+static PTY_INSTANCE_SEQ: AtomicU64 = AtomicU64::new(1);
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpawnPtyResponse {
     pub pty_id: String,
+    pub pty_instance_id: String,
     pub shell_id: String,
     pub shell_path: String,
     pub pid: Option<u32>,
@@ -48,8 +54,9 @@ struct PtyExitPayload {
     exit_code: Option<u32>,
 }
 
-struct PtySession {
-    pane_id: String,
+pub struct PtySession {
+    pub pane_id: String,
+    pub pty_instance_id: String,
     master: Box<dyn MasterPty + Send>,
     writer_tx: SyncSender<Vec<u8>>,
     stop: Arc<AtomicBool>,
@@ -58,6 +65,15 @@ struct PtySession {
     shell_kind: ShellKind,
     state: Arc<Mutex<PtyStateSnapshot>>,
     _shim: Option<SessionShim>,
+}
+
+impl PtySession {
+    /// Terminates child process tree and signals reader/writer threads to exit.
+    /// Does NOT drop `_shim` until the caller finishes joining dialect workers.
+    pub fn stop_process(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.process_tree.terminate();
+    }
 }
 
 pub struct PtyManager {
@@ -96,6 +112,16 @@ impl PtyManager {
         let (cols, rows) = clamp_dimensions(cols, rows);
         let (resolved_shell_id, shell_path, shell_kind) = resolve_shell(shell_id.as_deref());
 
+        let inst_seq = PTY_INSTANCE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let pty_instance_id = format!("pi-{}-{inst_seq}", std::process::id());
+        let dialect_token = generate_session_token()?;
+        let input_dialect = app
+            .state::<ConfigManager>()
+            .get()
+            .config
+            .dialect
+            .input_dialect;
+
         let pty_system = native_pty_system();
         let pair = pty_system
             .openpty(PtySize {
@@ -117,12 +143,22 @@ impl PtyManager {
         }
 
         let start_cwd = resolve_start_cwd(cwd.as_deref());
-        let initial_cwd_str = start_cwd.to_string_lossy().to_string();
+        let initial_cwd_str = canonicalize_cwd(&start_cwd.to_string_lossy());
         cmd.cwd(&start_cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
 
-        let shim = apply_shell_shim(&mut cmd, &pty_id, shell_kind);
+        let shim = apply_shell_shim(
+            &mut cmd,
+            &pty_id,
+            shell_kind,
+            Some(DialectSpawnEnv {
+                pty_instance_id: &pty_instance_id,
+                token: &dialect_token,
+                input_dialect: &input_dialect,
+            }),
+        );
+        let shim_dir = shim.as_ref().map(|s| s.dir().to_path_buf());
 
         let mut child = pair
             .slave
@@ -149,7 +185,34 @@ impl PtyManager {
         let initial_parser = VtParser::new(pty_id.clone(), initial_cwd_str);
         let shared_state = Arc::new(Mutex::new(initial_parser.snapshot()));
 
-        // 1. Dedicated blocking PTY reader thread (also parses OSC 7/133 + alt-screen).
+        // Retire any existing session sharing this pty_id BEFORE registering the new one,
+        // stopping its dialect worker before dropping its SessionShim.
+        let replaced = {
+            let mut map = self
+                .sessions
+                .lock()
+                .map_err(|_| AppError::new("pty_lock_poisoned", "PTY manager lock poisoned"))?;
+            map.remove(&pty_id)
+        };
+        if let Some(mut old) = replaced {
+            app.state::<DialectManager>()
+                .close_session(&pty_id, "superseded");
+            app.state::<GitWatcherPool>().detach_pane(&old.pane_id);
+            old.stop_process();
+            drop(old);
+        }
+
+        // Register with DialectManager (zero I/O and no worker threads when Off).
+        app.state::<DialectManager>().register_session(
+            pty_id.clone(),
+            pty_instance_id.clone(),
+            shell_kind,
+            shim_dir,
+            dialect_token,
+            Arc::clone(&shared_state),
+        );
+
+        // 1. Dedicated blocking PTY reader thread (also parses OSC 7/133 + alt-screen + ?2004h).
         {
             let stop = Arc::clone(&stop);
             let shared_state = Arc::clone(&shared_state);
@@ -187,6 +250,8 @@ impl PtyManager {
             let stop = Arc::clone(&stop);
             let sessions = Arc::clone(&self.sessions);
             let pty_id_batch = pty_id.clone();
+            let inst_batch = pty_instance_id.clone();
+            let app_batch = app.clone();
             thread::Builder::new()
                 .name(format!("termi-pty-batch-{pty_id}"))
                 .spawn(move || {
@@ -234,12 +299,13 @@ impl PtyManager {
                                     );
                                     batch_started = None;
                                     if on_data.send(InvokeResponseBody::Raw(frame)).is_err() {
-                                        stop.store(true, Ordering::Relaxed);
-                                        if let Ok(mut map) = sessions.lock() {
-                                            if let Some(mut s) = map.remove(&pty_id_batch) {
-                                                s.process_tree.terminate();
-                                            }
-                                        }
+                                        cleanup_on_channel_error(
+                                            &app_batch,
+                                            &sessions,
+                                            &pty_id_batch,
+                                            &inst_batch,
+                                            &stop,
+                                        );
                                         break;
                                     }
                                 }
@@ -252,12 +318,13 @@ impl PtyManager {
                                     );
                                     batch_started = None;
                                     if on_data.send(InvokeResponseBody::Raw(frame)).is_err() {
-                                        stop.store(true, Ordering::Relaxed);
-                                        if let Ok(mut map) = sessions.lock() {
-                                            if let Some(mut s) = map.remove(&pty_id_batch) {
-                                                s.process_tree.terminate();
-                                            }
-                                        }
+                                        cleanup_on_channel_error(
+                                            &app_batch,
+                                            &sessions,
+                                            &pty_id_batch,
+                                            &inst_batch,
+                                            &stop,
+                                        );
                                         break;
                                     }
                                 }
@@ -292,20 +359,39 @@ impl PtyManager {
                 .map_err(|e| AppError::new("thread_spawn_failed", e.to_string()))?;
         }
 
-        // 4. Child exit monitor thread.
+        // 4. Child exit monitor thread: stops/joins dialect worker BEFORE dropping SessionShim.
         {
             let stop = Arc::clone(&stop);
             let sessions = Arc::clone(&self.sessions);
             let pty_id_exit = pty_id.clone();
+            let inst_exit = pty_instance_id.clone();
+            let app_exit = app.clone();
             thread::Builder::new()
                 .name(format!("termi-pty-wait-{pty_id}"))
                 .spawn(move || {
                     let exit_code = child.wait().ok().map(|s| s.exit_code());
                     stop.store(true, Ordering::Relaxed);
-                    if let Ok(mut map) = sessions.lock() {
-                        map.remove(&pty_id_exit);
+                    let removed = sessions.lock().ok().and_then(|mut map| {
+                        let matches = map
+                            .get(&pty_id_exit)
+                            .map(|s| s.pty_instance_id == inst_exit)
+                            .unwrap_or(false);
+                        if matches {
+                            map.remove(&pty_id_exit)
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(session) = removed {
+                        app_exit
+                            .state::<DialectManager>()
+                            .close_session(&pty_id_exit, "pty_exit");
+                        app_exit
+                            .state::<GitWatcherPool>()
+                            .detach_pane(&session.pane_id);
+                        drop(session);
                     }
-                    let _ = app.emit(
+                    let _ = app_exit.emit(
                         "pty://exit",
                         PtyExitPayload {
                             pty_id: pty_id_exit,
@@ -318,6 +404,7 @@ impl PtyManager {
 
         let session = PtySession {
             pane_id,
+            pty_instance_id: pty_instance_id.clone(),
             master: pair.master,
             writer_tx,
             stop,
@@ -333,12 +420,17 @@ impl PtyManager {
             .lock()
             .map_err(|_| AppError::new("pty_lock_poisoned", "PTY manager lock poisoned"))?;
         if let Some(mut old) = map.insert(pty_id.clone(), session) {
-            old.stop.store(true, Ordering::Relaxed);
-            old.process_tree.terminate();
+            drop(map);
+            app.state::<DialectManager>()
+                .close_session(&pty_id, "superseded");
+            app.state::<GitWatcherPool>().detach_pane(&old.pane_id);
+            old.stop_process();
+            drop(old);
         }
 
         Ok(SpawnPtyResponse {
             pty_id,
+            pty_instance_id,
             shell_id: resolved_shell_id,
             shell_path,
             pid,
@@ -359,6 +451,47 @@ impl PtyManager {
             .map_err(|e| AppError::new("pty_write_failed", e.to_string()).retryable(true))
     }
 
+    /// Atomically locks `session.state`, verifies `pty_instance_id` and `predicate`,
+    /// and enqueues `data` on `writer_tx` while holding the state lock.
+    pub fn write_if_state_matches<F>(
+        &self,
+        pty_id: &str,
+        expected_instance_id: &str,
+        data: Vec<u8>,
+        predicate: F,
+    ) -> AppResult<()>
+    where
+        F: FnOnce(&PtyStateSnapshot) -> bool,
+    {
+        let map = self
+            .sessions
+            .lock()
+            .map_err(|_| AppError::new("pty_lock_poisoned", "PTY manager lock poisoned"))?;
+        let session = map
+            .get(pty_id)
+            .ok_or_else(|| AppError::new("confirmation_superseded", format!("Unknown PTY: {pty_id}")))?;
+        if session.pty_instance_id != expected_instance_id {
+            return Err(AppError::new(
+                "confirmation_superseded",
+                "PTY session was replaced",
+            ));
+        }
+        let guard = session
+            .state
+            .lock()
+            .map_err(|_| AppError::new("pty_lock_poisoned", "PTY state lock poisoned"))?;
+        if !predicate(&guard) {
+            return Err(AppError::new(
+                "prompt_changed",
+                "PTY state changed before write could execute",
+            ));
+        }
+        session
+            .writer_tx
+            .try_send(data)
+            .map_err(|e| AppError::new("pty_write_failed", e.to_string()).retryable(true))
+    }
+
     pub fn state_and_kind(&self, pty_id: &str) -> AppResult<(PtyStateSnapshot, ShellKind)> {
         let map = self
             .sessions
@@ -373,6 +506,22 @@ impl PtyManager {
             .map_err(|_| AppError::new("pty_lock_poisoned", "PTY state lock poisoned"))?
             .clone();
         Ok((snap, session.shell_kind))
+    }
+
+    pub fn state_and_instance(&self, pty_id: &str) -> AppResult<(PtyStateSnapshot, String)> {
+        let map = self
+            .sessions
+            .lock()
+            .map_err(|_| AppError::new("pty_lock_poisoned", "PTY manager lock poisoned"))?;
+        let session = map
+            .get(pty_id)
+            .ok_or_else(|| AppError::new("pty_not_found", format!("Unknown PTY: {pty_id}")))?;
+        let snap = session
+            .state
+            .lock()
+            .map_err(|_| AppError::new("pty_lock_poisoned", "PTY state lock poisoned"))?
+            .clone();
+        Ok((snap, session.pty_instance_id.clone()))
     }
 
     pub fn resize(&self, pty_id: &str, cols: u16, rows: u16) -> AppResult<()> {
@@ -402,17 +551,22 @@ impl PtyManager {
         Ok(())
     }
 
-    /// Kills the PTY session and returns its associated `pane_id` (if any)
-    /// so callers can detach pane-scoped resources such as Git watchers.
-    pub fn kill(&self, pty_id: &str) -> AppResult<Option<String>> {
+    /// Removes and returns the `PtySession` without dropping it so callers can
+    /// stop/join dialect worker threads BEFORE dropping `SessionShim`.
+    pub fn take(&self, pty_id: &str) -> AppResult<Option<PtySession>> {
         let mut map = self
             .sessions
             .lock()
             .map_err(|_| AppError::new("pty_lock_poisoned", "PTY manager lock poisoned"))?;
-        if let Some(mut session) = map.remove(pty_id) {
-            session.stop.store(true, Ordering::Relaxed);
-            session.process_tree.terminate();
-            return Ok(Some(session.pane_id));
+        Ok(map.remove(pty_id))
+    }
+
+    /// Kills the PTY session and returns its associated `pane_id` (if any).
+    pub fn kill(&self, pty_id: &str) -> AppResult<Option<String>> {
+        if let Some(mut session) = self.take(pty_id)? {
+            let pane_id = session.pane_id.clone();
+            session.stop_process();
+            return Ok(Some(pane_id));
         }
         Ok(None)
     }
@@ -420,10 +574,37 @@ impl PtyManager {
     pub fn kill_all(&self) {
         if let Ok(mut map) = self.sessions.lock() {
             for (_, mut session) in map.drain() {
-                session.stop.store(true, Ordering::Relaxed);
-                session.process_tree.terminate();
+                session.stop_process();
             }
         }
+    }
+}
+
+fn cleanup_on_channel_error(
+    app: &AppHandle,
+    sessions: &Arc<Mutex<HashMap<String, PtySession>>>,
+    pty_id: &str,
+    expected_instance_id: &str,
+    stop: &Arc<AtomicBool>,
+) {
+    stop.store(true, Ordering::Relaxed);
+    let removed = sessions.lock().ok().and_then(|mut map| {
+        let matches = map
+            .get(pty_id)
+            .map(|s| s.pty_instance_id == expected_instance_id)
+            .unwrap_or(false);
+        if matches {
+            map.remove(pty_id)
+        } else {
+            None
+        }
+    });
+    if let Some(mut session) = removed {
+        app.state::<DialectManager>()
+            .close_session(pty_id, "pty_exit");
+        app.state::<GitWatcherPool>().detach_pane(&session.pane_id);
+        session.stop_process();
+        drop(session);
     }
 }
 
@@ -433,12 +614,14 @@ pub fn clamp_dimensions(cols: u16, rows: u16) -> (u16, u16) {
 
 fn resolve_start_cwd(cwd: Option<&str>) -> PathBuf {
     if let Some(raw) = cwd {
-        let candidate = PathBuf::from(raw);
+        let canonical = canonicalize_cwd(raw);
+        let candidate = PathBuf::from(canonical);
         if candidate.is_dir() {
             return candidate;
         }
     }
-    dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
+    let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    PathBuf::from(canonicalize_cwd(&home.to_string_lossy()))
 }
 
 fn resolve_shell(requested: Option<&str>) -> (String, String, ShellKind) {
@@ -456,7 +639,11 @@ fn resolve_shell(requested: Option<&str>) -> (String, String, ShellKind) {
         }
     }
 
-    if let Some(def) = available.iter().find(|s| s.is_default).or_else(|| available.first()) {
+    if let Some(def) = available
+        .iter()
+        .find(|s| s.is_default)
+        .or_else(|| available.first())
+    {
         return (def.id.clone(), def.path.clone(), def.kind);
     }
 
@@ -484,5 +671,13 @@ mod tests {
         assert_eq!(clamp_dimensions(1, 0), (MIN_COLS, MIN_ROWS));
         assert_eq!(clamp_dimensions(80, 24), (80, 24));
         assert_eq!(clamp_dimensions(2000, 1000), (MAX_COLS, MAX_ROWS));
+    }
+
+    #[test]
+    fn resolve_start_cwd_canonicalizes_existing_dir() {
+        let tmp = std::env::temp_dir();
+        let with_slash = format!("{}/", tmp.to_string_lossy().trim_end_matches('/'));
+        let resolved = resolve_start_cwd(Some(&with_slash));
+        assert!(!resolved.to_string_lossy().ends_with('/') || resolved == PathBuf::from("/"));
     }
 }

@@ -34,6 +34,21 @@
           "#e8e8ed"
         ]
       },
+      "overlay-dark": {
+        "role": "neutral",
+        "displayName": "Obsidian Overlay",
+        "canonical": "rgba(18, 18, 22, 0.9)",
+        "tonalRamp": [
+          "#0c0c0f",
+          "#121216",
+          "#1d1d23",
+          "#2b2b34",
+          "#474754",
+          "#727282",
+          "#aeaeba",
+          "#e6e6eb"
+        ]
+      },
       "canvas-dark": {
         "role": "neutral",
         "displayName": "Void Canvas",
@@ -77,6 +92,21 @@
           "#cbcbd3",
           "#e6e6eb",
           "#f5f5f7"
+        ]
+      },
+      "overlay-light": {
+        "role": "neutral",
+        "displayName": "Frost Overlay",
+        "canonical": "rgba(246, 246, 248, 0.92)",
+        "tonalRamp": [
+          "#1f1f24",
+          "#3d3d46",
+          "#5e5e69",
+          "#83838f",
+          "#a9a9b3",
+          "#cbcbd3",
+          "#e6e6eb",
+          "#f6f6f8"
         ]
       },
       "canvas-light": {
@@ -142,7 +172,7 @@
       "text-muted-light": {
         "role": "neutral",
         "displayName": "Graphite Muted",
-        "canonical": "rgba(63, 63, 70, 0.72)",
+        "canonical": "rgba(63, 63, 70, 0.78)",
         "tonalRamp": [
           "#1b1b1f",
           "#2e2e34",
@@ -152,6 +182,126 @@
           "#a5a5ae",
           "#cacad1",
           "#ececf0"
+        ]
+      },
+      "amber-text-dark": {
+        "role": "accent",
+        "displayName": "Muted Amber Text (Dark)",
+        "canonical": "rgba(245, 198, 112, 0.94)",
+        "tonalRamp": [
+          "#4a3410",
+          "#705018",
+          "#9c6f22",
+          "#c79030",
+          "#e0af52",
+          "#f5c670",
+          "#f9dba0",
+          "#fdf0d5"
+        ]
+      },
+      "amber-bg-dark": {
+        "role": "accent",
+        "displayName": "Muted Amber Fill (Dark)",
+        "canonical": "rgba(217, 155, 48, 0.12)",
+        "tonalRamp": [
+          "#241a08",
+          "#3d2c0e",
+          "#5e4416",
+          "#87621f",
+          "#b07f28",
+          "#d99b30",
+          "#ebb960",
+          "#f7dcad"
+        ]
+      },
+      "amber-bg-hover-dark": {
+        "role": "accent",
+        "displayName": "Muted Amber Fill Hover (Dark)",
+        "canonical": "rgba(217, 155, 48, 0.19)",
+        "tonalRamp": [
+          "#241a08",
+          "#3d2c0e",
+          "#5e4416",
+          "#87621f",
+          "#b07f28",
+          "#d99b30",
+          "#ebb960",
+          "#f7dcad"
+        ]
+      },
+      "amber-border-dark": {
+        "role": "accent",
+        "displayName": "Muted Amber Border (Dark)",
+        "canonical": "rgba(217, 155, 48, 0.28)",
+        "tonalRamp": [
+          "#241a08",
+          "#3d2c0e",
+          "#5e4416",
+          "#87621f",
+          "#b07f28",
+          "#d99b30",
+          "#ebb960",
+          "#f7dcad"
+        ]
+      },
+      "amber-text-light": {
+        "role": "accent",
+        "displayName": "Muted Amber Text (Light)",
+        "canonical": "rgba(133, 77, 10, 0.96)",
+        "tonalRamp": [
+          "#3d2305",
+          "#5f3707",
+          "#854d0a",
+          "#ab6612",
+          "#c98324",
+          "#e0a44c",
+          "#f0c988",
+          "#fae8c8"
+        ]
+      },
+      "amber-bg-light": {
+        "role": "accent",
+        "displayName": "Muted Amber Fill (Light)",
+        "canonical": "rgba(217, 146, 28, 0.11)",
+        "tonalRamp": [
+          "#3d2907",
+          "#63420c",
+          "#8c5d12",
+          "#b57918",
+          "#d9921c",
+          "#e8ae4a",
+          "#f3cd88",
+          "#faebd0"
+        ]
+      },
+      "amber-bg-hover-light": {
+        "role": "accent",
+        "displayName": "Muted Amber Fill Hover (Light)",
+        "canonical": "rgba(217, 146, 28, 0.18)",
+        "tonalRamp": [
+          "#3d2907",
+          "#63420c",
+          "#8c5d12",
+          "#b57918",
+          "#d9921c",
+          "#e8ae4a",
+          "#f3cd88",
+          "#faebd0"
+        ]
+      },
+      "amber-border-light": {
+        "role": "accent",
+        "displayName": "Muted Amber Border (Light)",
+        "canonical": "rgba(180, 116, 16, 0.28)",
+        "tonalRamp": [
+          "#332004",
+          "#573808",
+          "#7d500b",
+          "#a3680e",
+          "#b47410",
+          "#d19232",
+          "#e6b86e",
+          "#f5dfb8"
         ]
       },
       "border-dark": {
@@ -274,6 +424,90 @@
           "#f2f2f5"
         ]
       },
+      "divider-hover-dark": {
+        "role": "neutral",
+        "displayName": "Divider Hover (Dark)",
+        "canonical": "rgba(255, 255, 255, 0.28)",
+        "tonalRamp": ["#18181b", "#2b2b31", "#404048", "#5c5c66", "#7e7e8a", "#a3a3ad", "#cbcbd3", "#f0f0f4"]
+      },
+      "focus-ring-dark": {
+        "role": "neutral",
+        "displayName": "Pane Focus Ring (Dark)",
+        "canonical": "rgba(255, 255, 255, 0.09)",
+        "tonalRamp": ["#18181b", "#2b2b31", "#404048", "#5c5c66", "#7e7e8a", "#a3a3ad", "#cbcbd3", "#f0f0f4"]
+      },
+      "divider-hover-light": {
+        "role": "neutral",
+        "displayName": "Divider Hover (Light)",
+        "canonical": "rgba(0, 0, 0, 0.28)",
+        "tonalRamp": ["#18181b", "#2b2b31", "#404048", "#5c5c66", "#7e7e8a", "#a3a3ad", "#cbcbd3", "#f0f0f4"]
+      },
+      "focus-ring-light": {
+        "role": "neutral",
+        "displayName": "Pane Focus Ring (Light)",
+        "canonical": "rgba(0, 0, 0, 0.1)",
+        "tonalRamp": ["#18181b", "#2b2b31", "#404048", "#5c5c66", "#7e7e8a", "#a3a3ad", "#cbcbd3", "#f0f0f4"]
+      },
+      "surface-tab-active-border-dark": {
+        "role": "neutral",
+        "displayName": "Active Tab Border (Dark)",
+        "canonical": "rgba(255, 255, 255, 0.1)",
+        "tonalRamp": ["#1a1a1f", "#27272e", "#383842", "#51515d", "#727280", "#9898a6", "#c4c4cf", "#ededf2"]
+      },
+      "surface-tab-hover-dark": {
+        "role": "neutral",
+        "displayName": "Tab Hover Veil (Dark)",
+        "canonical": "rgba(255, 255, 255, 0.055)",
+        "tonalRamp": ["#1a1a1f", "#27272e", "#383842", "#51515d", "#727280", "#9898a6", "#c4c4cf", "#ededf2"]
+      },
+      "surface-tab-active-border-light": {
+        "role": "neutral",
+        "displayName": "Active Tab Border (Light)",
+        "canonical": "rgba(0, 0, 0, 0.08)",
+        "tonalRamp": ["#1d1d22", "#34343c", "#51515c", "#747480", "#9999a4", "#bcbcc6", "#dcdce2", "#f2f2f5"]
+      },
+      "surface-tab-hover-light": {
+        "role": "neutral",
+        "displayName": "Tab Hover Veil (Light)",
+        "canonical": "rgba(0, 0, 0, 0.045)",
+        "tonalRamp": ["#1d1d22", "#34343c", "#51515c", "#747480", "#9999a4", "#bcbcc6", "#dcdce2", "#f2f2f5"]
+      },
+      "surface-pill-hover-dark": {
+        "role": "neutral",
+        "displayName": "Pill Hover Surface (Dark)",
+        "canonical": "rgba(255, 255, 255, 0.11)",
+        "tonalRamp": ["#17171b", "#24242b", "#34343e", "#4e4e59", "#6f6f7d", "#9595a3", "#c2c2cd", "#ededf2"]
+      },
+      "surface-pill-hover-light": {
+        "role": "neutral",
+        "displayName": "Pill Hover Surface (Light)",
+        "canonical": "rgba(0, 0, 0, 0.095)",
+        "tonalRamp": ["#1d1d22", "#34343c", "#51515c", "#747480", "#9999a4", "#bcbcc6", "#dcdce2", "#f2f2f5"]
+      },
+      "kbd-bg-dark": {
+        "role": "neutral",
+        "displayName": "Keycap Fill (Dark)",
+        "canonical": "rgba(255, 255, 255, 0.08)",
+        "tonalRamp": ["#17171b", "#24242b", "#34343e", "#4e4e59", "#6f6f7d", "#9595a3", "#c2c2cd", "#ededf2"]
+      },
+      "kbd-bg-light": {
+        "role": "neutral",
+        "displayName": "Keycap Fill (Light)",
+        "canonical": "rgba(0, 0, 0, 0.06)",
+        "tonalRamp": ["#1d1d22", "#34343c", "#51515c", "#747480", "#9999a4", "#bcbcc6", "#dcdce2", "#f2f2f5"]
+      },
+      "selection-dark": {
+        "role": "neutral",
+        "displayName": "Selection Veil (Dark)",
+        "canonical": "rgba(228, 228, 231, 0.22)",
+        "tonalRamp": ["#18181b", "#2b2b31", "#404048", "#5c5c66", "#7e7e8a", "#a3a3ad", "#cbcbd3", "#e4e4e7"]
+      },
+      "selection-light": {
+        "role": "neutral",
+        "displayName": "Selection Veil (Light)",
+        "canonical": "rgba(24, 24, 27, 0.16)",
+        "tonalRamp": ["#18181b", "#2b2b31", "#404048", "#5c5c66", "#7e7e8a", "#a3a3ad", "#cbcbd3", "#f0f0f4"]
+      },
       "window-close-hover": {
         "role": "neutral",
         "displayName": "Windows Close Crimson",
@@ -317,6 +551,16 @@
         "name": "pane-focus-hairline",
         "value": "inset 0 0 0 1px var(--termi-focus-ring)",
         "purpose": "Quiet inner ring on active split pane only."
+      },
+      {
+        "name": "popover-shadow-dark",
+        "value": "0 10px 28px rgba(0, 0, 0, 0.28)",
+        "purpose": "Subtle elevation shadow for Layer 3 floating overlays (dark theme)."
+      },
+      {
+        "name": "popover-shadow-light",
+        "value": "0 10px 24px rgba(0, 0, 0, 0.1)",
+        "purpose": "Subtle elevation shadow for Layer 3 floating overlays (light theme)."
       }
     ],
     "motion": [
@@ -356,7 +600,7 @@
       "refersTo": "cwd-pill",
       "description": "Clickable current working directory pill sitting right on macOS, left on Windows.",
       "html": "<button class=\"ds-cwd-pill\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 16 16\" fill=\"none\"><path d=\"M2.25 4.25C2.25 3.69772 2.69772 3.25 3.25 3.25H6.2L7.5 4.75H12.75C13.3023 4.75 13.75 5.19772 13.75 5.75V11.75C13.75 12.3023 13.3023 12.75 12.75 12.75H3.25C2.69772 12.75 2.25 12.3023 2.25 11.75V4.25Z\" stroke=\"currentColor\" stroke-width=\"1.25\" stroke-linejoin=\"round\"/></svg><span>…/Projects/termi</span></button>",
-      "css": ".ds-cwd-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; max-width: 216px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--termi-border, rgba(255,255,255,0.08)); background: var(--termi-pill-bg, rgba(255,255,255,0.06)); color: var(--termi-text, rgba(244,244,246,0.94)); font-family: \"JetBrains Mono\", ui-monospace, monospace; font-size: 11.5px; letter-spacing: -0.01em; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; } .ds-cwd-pill:hover { background: var(--termi-pill-hover, rgba(255,255,255,0.11)); border-color: var(--termi-border-strong, rgba(255,255,255,0.16)); } .ds-cwd-pill:focus-visible { outline: 1px solid var(--termi-border-strong, rgba(255,255,255,0.16)); }"
+      "css": ".ds-cwd-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; max-width: 232px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--termi-border, rgba(255,255,255,0.08)); background: var(--termi-pill-bg, rgba(255,255,255,0.06)); color: var(--termi-text, rgba(244,244,246,0.94)); font-family: \"JetBrains Mono\", ui-monospace, monospace; font-size: 11.5px; letter-spacing: -0.01em; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; } .ds-cwd-pill:hover { background: var(--termi-pill-hover, rgba(255,255,255,0.11)); border-color: var(--termi-border-strong, rgba(255,255,255,0.16)); } .ds-cwd-pill:focus-visible { outline: 1px solid var(--termi-border-strong, rgba(255,255,255,0.16)); }"
     },
     {
       "name": "Keycap",
@@ -379,7 +623,7 @@
     "overview": "termi is a calm, ultra-quiet desktop instrument whose chrome recedes behind live terminal output. Rather than competing with code, syntax highlighting, or TUI layouts, the surrounding interface relies on translucent obsidian and frost surfaces, single-pixel hairlines, and OS-native window geometry (macOS Overlay traffic lights, Windows frameless caption controls).\n\nDark mode is primary with full light-theme parity; both themes stay strictly monochrome in chrome so semantic terminal colors, subtle active-pane cues, and future muted-amber Git drift pills read effortlessly without neon, glow, or visual fatigue.",
     "keyCharacteristics": [
       "Translucent dark/light glass chrome (blur(18px) saturate(140%)) with crisp solid opaque fallback when vibrancy = false or opacity = 1.0.",
-      "Strict 1 px hairline separation everywhere; zero drop shadows or glowing focus halos.",
+      "Strict 1 px hairline separation everywhere; zero drop shadows on flat chrome (subtle elevation shadow on Layer 3 floating overlays only).",
       "OS-adaptive 38 px titlebar geometry respecting native window controls.",
       "Tight, optical typography pairing platform UI sans with user-configured monospace (JetBrains Mono default).",
       "Full keyboard ergonomics and prefers-reduced-motion compliance."
@@ -414,6 +658,6 @@
   "designMdFingerprint": {
     "algorithm": "sha256",
     "normalization": "lf-v1",
-    "digest": "3bb939138c361acab77c99279afb698573159b5bcbedf606e529ec7879e25983"
+    "digest": "5184184f6e4c41793778f4292205283af99557110d979967da0aee1d357f8c67"
   }
 }

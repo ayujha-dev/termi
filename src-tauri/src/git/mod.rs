@@ -421,11 +421,19 @@ pub fn git_pull(cwd: &Path, cfg: &GitConfig, strategy: Option<&str>) -> AppResul
         });
     };
 
-    let strat = strategy.unwrap_or(cfg.pull_strategy.as_str());
+    let strat = strategy.unwrap_or(cfg.pull_strategy.as_str()).trim();
     let flag = match strat {
+        "ff-only" => "--ff-only",
         "rebase" => "--rebase",
         "merge" => "--no-rebase",
-        _ => "--ff-only",
+        other => {
+            return Err(AppError::new(
+                "invalid_pull_strategy",
+                format!(
+                    "Unsupported pull strategy '{other}' (expected 'ff-only', 'rebase', or 'merge')"
+                ),
+            ));
+        }
     };
 
     let out = match run_git(
@@ -1118,6 +1126,18 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc path with spaces.txt
         assert!(is_auth_error("fatal: could not read Username for 'https://github.com': terminal prompts disabled"));
         assert!(is_auth_error("git@github.com: Permission denied (publickey)."));
         assert!(!is_auth_error("fatal: repository 'x' not found"));
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn rejects_invalid_pull_strategy() {
+        let base = unique_tmp_dir("bad-pull");
+        init_repo_with_commit(&base);
+        let cfg = GitConfig::default();
+
+        let err = git_pull(&base, &cfg, Some("squash")).unwrap_err();
+        assert_eq!(err.code, "invalid_pull_strategy");
 
         let _ = fs::remove_dir_all(&base);
     }

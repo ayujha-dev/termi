@@ -160,7 +160,7 @@ impl Default for DialectConfig {
             enabled: false,
             input_dialect: "powershell".to_string(),
             target_shell: "auto".to_string(),
-            raw_prefix: "\\".to_string(),
+            raw_prefix: "::".to_string(),
             confirm_destructive: true,
             show_inline_hint: true,
             custom_rules: Vec::new(),
@@ -237,6 +237,7 @@ struct ConfigErrorPayload {
 pub struct ConfigManager {
     path: PathBuf,
     state: Arc<Mutex<ConfigResponse>>,
+    watch_tx: tokio::sync::watch::Sender<ConfigResponse>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     watcher_stop: Arc<AtomicBool>,
 }
@@ -249,12 +250,18 @@ impl ConfigManager {
             revision: hash_bytes(b""),
             warnings: vec![format!("Failed to load config: {}", err.message)],
         });
+        let (watch_tx, _) = tokio::sync::watch::channel(state.clone());
         Self {
             path,
             state: Arc::new(Mutex::new(state)),
+            watch_tx,
             watcher: Mutex::new(None),
             watcher_stop: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    pub fn subscribe(&self) -> tokio::sync::watch::Receiver<ConfigResponse> {
+        self.watch_tx.subscribe()
     }
 
     /// Watches the parent directory of `config.toml` non-recursively so atomic
@@ -280,8 +287,9 @@ impl ConfigManager {
 
         let dirty_cb = Arc::clone(&dirty);
         let running_cb = Arc::clone(&worker_running);
+        let watch_tx_cb = self.watch_tx.clone();
         let watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
-            if stop.load(Ordering::Relaxed) {
+            if stop.load(Ordering::Acquire) {
                 return;
             }
             let Ok(event) = res else {
@@ -294,75 +302,15 @@ impl ConfigManager {
             if !touches_config {
                 return;
             }
-            dirty_cb.store(true, Ordering::Relaxed);
-            if running_cb
-                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
-                .is_err()
-            {
-                return;
-            }
-
-            let target_path = target_path.clone();
-            let shared_state = Arc::clone(&shared_state);
-            let app = app.clone();
-            let stop = Arc::clone(&stop);
-            let dirty_w = Arc::clone(&dirty_cb);
-            let running_w = Arc::clone(&running_cb);
-            let _ = thread::Builder::new()
-                .name("termi-config-watch".to_string())
-                .spawn(move || {
-                    loop {
-                        thread::sleep(Duration::from_millis(200));
-                        dirty_w.store(false, Ordering::Relaxed);
-                        if stop.load(Ordering::Relaxed) {
-                            break;
-                        }
-                        if target_path.exists() {
-                            match fs::read(&target_path) {
-                                Ok(bytes) if bytes.is_empty() => {
-                                    // Ignore transient empty file mid-save.
-                                }
-                                Ok(bytes) => {
-                                    let rev = hash_bytes(&bytes);
-                                    let unchanged = shared_state
-                                        .lock()
-                                        .map(|g| g.revision == rev)
-                                        .unwrap_or(false);
-                                    if !unchanged {
-                                        match load_from_path(&target_path) {
-                                            Ok(next) => {
-                                                if let Ok(mut g) = shared_state.lock() {
-                                                    *g = next.clone();
-                                                }
-                                                let _ = app.emit("config://updated", next);
-                                            }
-                                            Err(err) => {
-                                                let _ = app.emit(
-                                                    "config://error",
-                                                    ConfigErrorPayload {
-                                                        message: err.message,
-                                                    },
-                                                );
-                                            }
-                                        }
-                                    }
-                                }
-                                Err(err) => {
-                                    let _ = app.emit(
-                                        "config://error",
-                                        ConfigErrorPayload {
-                                            message: err.to_string(),
-                                        },
-                                    );
-                                }
-                            }
-                        }
-                        if !dirty_w.load(Ordering::Relaxed) {
-                            break;
-                        }
-                    }
-                    running_w.store(false, Ordering::Release);
-                });
+            spawn_config_reload_worker(
+                app.clone(),
+                target_path.clone(),
+                Arc::clone(&shared_state),
+                watch_tx_cb.clone(),
+                Arc::clone(&stop),
+                Arc::clone(&dirty_cb),
+                Arc::clone(&running_cb),
+            );
         });
 
         if let Ok(mut w) = watcher {
@@ -375,20 +323,19 @@ impl ConfigManager {
     }
 
     pub fn stop_watcher(&self) {
-        self.watcher_stop.store(true, Ordering::Relaxed);
+        self.watcher_stop.store(true, Ordering::Release);
         if let Ok(mut slot) = self.watcher.lock() {
             slot.take();
         }
     }
 
     pub fn ensure_exists(&self) -> AppResult<()> {
+        let mut guard = self.state.lock().expect("config mutex poisoned");
         if !self.path.exists() {
             let defaults = toml::to_string_pretty(&AppConfig::default())
                 .map_err(|e| AppError::new("config_serialize_error", e.to_string()))?;
             atomic_write(&self.path, defaults.as_bytes())?;
-            if let Ok(mut g) = self.state.lock() {
-                g.revision = hash_bytes(defaults.as_bytes());
-            }
+            guard.revision = hash_bytes(defaults.as_bytes());
         }
         Ok(())
     }
@@ -406,7 +353,7 @@ impl ConfigManager {
 
     pub fn update(
         &self,
-        next: AppConfig,
+        mut next: AppConfig,
         expected_revision: Option<&str>,
     ) -> AppResult<ConfigResponse> {
         if next.schema_version > CURRENT_SCHEMA_VERSION {
@@ -418,6 +365,9 @@ impl ConfigManager {
                 ),
             ));
         }
+
+        let mut warnings = Vec::new();
+        validate_dialect_config(&mut next.dialect, &mut warnings);
 
         let mut guard = self.state.lock().expect("config mutex poisoned");
         if guard.config.schema_version > CURRENT_SCHEMA_VERSION {
@@ -443,9 +393,10 @@ impl ConfigManager {
         let response = ConfigResponse {
             config: next,
             revision: hash_bytes(serialized.as_bytes()),
-            warnings: Vec::new(),
+            warnings,
         };
         *guard = response.clone();
+        self.watch_tx.send_replace(response.clone());
         Ok(response)
     }
 }
@@ -468,6 +419,98 @@ pub fn resolve_config_path_with(xdg_config_home: Option<&Path>, home_dir: &Path)
     home_dir.join(".config").join("termi").join("config.toml")
 }
 
+fn spawn_config_reload_worker(
+    app: AppHandle,
+    target_path: PathBuf,
+    shared_state: Arc<Mutex<ConfigResponse>>,
+    watch_tx: tokio::sync::watch::Sender<ConfigResponse>,
+    stop: Arc<AtomicBool>,
+    dirty: Arc<AtomicBool>,
+    worker_running: Arc<AtomicBool>,
+) {
+    dirty.store(true, Ordering::Release);
+    if worker_running
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+
+    let running_thread = Arc::clone(&worker_running);
+    let spawn_res = thread::Builder::new()
+        .name("termi-config-watch".to_string())
+        .spawn(move || {
+            loop {
+                dirty.store(false, Ordering::Release);
+                thread::sleep(Duration::from_millis(200));
+                if stop.load(Ordering::Acquire) {
+                    break;
+                }
+                if target_path.exists() {
+                    match fs::read(&target_path) {
+                        Ok(bytes) if bytes.is_empty() => {
+                            // Ignore transient empty file mid-save.
+                        }
+                        Ok(bytes) => {
+                            let rev = hash_bytes(&bytes);
+                            let unchanged = shared_state
+                                .lock()
+                                .map(|g| g.revision == rev)
+                                .unwrap_or(false);
+                            if !unchanged {
+                                match load_from_bytes(&bytes) {
+                                    Ok(next) => {
+                                        if let Ok(mut g) = shared_state.lock() {
+                                            *g = next.clone();
+                                        }
+                                        watch_tx.send_replace(next.clone());
+                                        let _ = app.emit("config://updated", next);
+                                    }
+                                    Err(err) => {
+                                        let _ = app.emit(
+                                            "config://error",
+                                            ConfigErrorPayload {
+                                                message: err.message,
+                                            },
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                        Err(err) => {
+                            let _ = app.emit(
+                                "config://error",
+                                ConfigErrorPayload {
+                                    message: err.to_string(),
+                                },
+                            );
+                        }
+                    }
+                }
+                if !dirty.load(Ordering::Acquire) || stop.load(Ordering::Acquire) {
+                    break;
+                }
+            }
+            running_thread.store(false, Ordering::Release);
+            // Re-check after clearing worker_running to prevent missed wakeups.
+            if dirty.load(Ordering::Acquire) && !stop.load(Ordering::Acquire) {
+                spawn_config_reload_worker(
+                    app,
+                    target_path,
+                    shared_state,
+                    watch_tx,
+                    stop,
+                    dirty,
+                    running_thread,
+                );
+            }
+        });
+
+    if spawn_res.is_err() {
+        worker_running.store(false, Ordering::Release);
+    }
+}
+
 pub fn load_from_path(path: &Path) -> AppResult<ConfigResponse> {
     if !path.exists() {
         return Ok(ConfigResponse {
@@ -479,15 +522,21 @@ pub fn load_from_path(path: &Path) -> AppResult<ConfigResponse> {
 
     let bytes = fs::read(path)
         .map_err(|e| AppError::new("config_read_error", format!("{}: {}", path.display(), e)))?;
-    let text = String::from_utf8(bytes.clone())
+    load_from_bytes(&bytes)
+}
+
+pub fn load_from_bytes(bytes: &[u8]) -> AppResult<ConfigResponse> {
+    let text = String::from_utf8(bytes.to_vec())
         .map_err(|e| AppError::new("config_utf8_error", e.to_string()))?;
 
     let mut warnings = Vec::new();
     let deserializer = toml::Deserializer::new(&text);
-    let config: AppConfig = serde_ignored::deserialize(deserializer, |ignored| {
+    let mut config: AppConfig = serde_ignored::deserialize(deserializer, |ignored| {
         warnings.push(format!("Unknown config key ignored: {ignored}"));
     })
     .map_err(|e| AppError::new("config_parse_error", e.to_string()))?;
+
+    validate_dialect_config(&mut config.dialect, &mut warnings);
 
     if config.schema_version > CURRENT_SCHEMA_VERSION {
         warnings.push(format!(
@@ -498,9 +547,75 @@ pub fn load_from_path(path: &Path) -> AppResult<ConfigResponse> {
 
     Ok(ConfigResponse {
         config,
-        revision: hash_bytes(&bytes),
+        revision: hash_bytes(bytes),
         warnings,
     })
+}
+
+pub fn validate_dialect_config(dialect: &mut DialectConfig, warnings: &mut Vec<String>) {
+    if dialect.raw_prefix.trim().is_empty() {
+        warnings.push(
+            "dialect.raw_prefix cannot be empty (would disable translation globally); falling back to \"::\""
+                .to_string(),
+        );
+        dialect.raw_prefix = "::".to_string();
+    }
+
+    if !matches!(
+        dialect.input_dialect.as_str(),
+        "powershell" | "bash" | "zsh"
+    ) {
+        warnings.push(format!(
+            "Invalid dialect.input_dialect {:?}; expected powershell|bash|zsh, falling back to \"powershell\"",
+            dialect.input_dialect
+        ));
+        dialect.input_dialect = "powershell".to_string();
+    }
+
+    if !matches!(
+        dialect.target_shell.as_str(),
+        "auto" | "zsh" | "pwsh" | "powershell"
+    ) {
+        warnings.push(format!(
+            "Invalid dialect.target_shell {:?}; expected auto|zsh|pwsh|powershell, falling back to \"auto\"",
+            dialect.target_shell
+        ));
+        dialect.target_shell = "auto".to_string();
+    }
+
+    let mut kept_rules = Vec::with_capacity(dialect.custom_rules.len());
+    for (idx, mut rule) in dialect.custom_rules.drain(..).enumerate() {
+        let label = if rule.id.trim().is_empty() {
+            format!("#{idx}")
+        } else {
+            rule.id.clone()
+        };
+        if rule.match_expr.trim().is_empty() {
+            warnings.push(format!(
+                "Ignoring dialect.custom_rules[{label}] with empty match expression"
+            ));
+            continue;
+        }
+        if !matches!(
+            rule.direction.as_str(),
+            "ps_to_posix" | "posix_to_ps" | "both"
+        ) {
+            warnings.push(format!(
+                "Invalid dialect.custom_rules[{label}].direction {:?}; expected ps_to_posix|posix_to_ps|both, ignoring rule",
+                rule.direction
+            ));
+            continue;
+        }
+        if !matches!(rule.safety.as_str(), "safe" | "mutating" | "destructive") {
+            warnings.push(format!(
+                "Invalid dialect.custom_rules[{label}].safety {:?}; expected safe|mutating|destructive, defaulting to \"mutating\"",
+                rule.safety
+            ));
+            rule.safety = "mutating".to_string();
+        }
+        kept_rules.push(rule);
+    }
+    dialect.custom_rules = kept_rules;
 }
 
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> AppResult<()> {
@@ -593,7 +708,7 @@ typo_key = true
         let loaded = load_from_path(&path).unwrap();
         assert_eq!(loaded.config.appearance.font_size, 14.5);
         assert!(!loaded.config.dialect.enabled);
-        assert_eq!(loaded.config.dialect.raw_prefix, "\\");
+        assert_eq!(loaded.config.dialect.raw_prefix, "::");
         assert_eq!(loaded.warnings.len(), 1);
         assert!(loaded.warnings[0].contains("appearance.typo_key"));
 
@@ -604,9 +719,12 @@ typo_key = true
     fn atomic_update_checks_revision_and_blocks_future_schema() {
         let dir = unique_tmp_dir("update");
         let path = dir.join("config.toml");
+        let initial_state = load_from_path(&path).unwrap();
+        let (watch_tx, _) = tokio::sync::watch::channel(initial_state.clone());
         let mgr = ConfigManager {
             path: path.clone(),
-            state: Arc::new(Mutex::new(load_from_path(&path).unwrap())),
+            state: Arc::new(Mutex::new(initial_state)),
+            watch_tx,
             watcher: Mutex::new(None),
             watcher_stop: Arc::new(AtomicBool::new(false)),
         };
@@ -627,5 +745,33 @@ typo_key = true
         assert_eq!(err.code, "unsupported_schema");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn validates_dialect_raw_prefix_empty_rules_and_enums() {
+        let loaded = load_from_bytes(
+            br#"
+[dialect]
+raw_prefix = ""
+input_dialect = "cmd"
+target_shell = "fish"
+custom_rules = [
+  { id = "empty", direction = "ps_to_posix", match = "   ", replace = "ls", safety = "safe" },
+  { id = "bad-dir", direction = "sideways", match = "foo", replace = "bar", safety = "safe" },
+  { id = "bad-safety", direction = "ps_to_posix", match = "My-Cmd", replace = "my-cmd", safety = "unknown" },
+  { id = "ok", direction = "both", match = "ll", replace = "ls -la", safety = "safe" },
+]
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(loaded.config.dialect.raw_prefix, "::");
+        assert_eq!(loaded.config.dialect.input_dialect, "powershell");
+        assert_eq!(loaded.config.dialect.target_shell, "auto");
+        assert_eq!(loaded.config.dialect.custom_rules.len(), 2);
+        assert_eq!(loaded.config.dialect.custom_rules[0].id, "bad-safety");
+        assert_eq!(loaded.config.dialect.custom_rules[0].safety, "mutating");
+        assert_eq!(loaded.config.dialect.custom_rules[1].id, "ok");
+        assert!(loaded.warnings.len() >= 6);
     }
 }
