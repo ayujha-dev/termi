@@ -107,6 +107,60 @@ export interface PtyExitEvent {
   exitCode: number | null;
 }
 
+export type ShellKind =
+  | "zsh"
+  | "bash"
+  | "fish"
+  | "pwsh"
+  | "powershell"
+  | "git_bash"
+  | "wsl";
+
+export interface ShellInfo {
+  id: string;
+  label: string;
+  path: string;
+  kind: ShellKind;
+  isDefault: boolean;
+}
+
+export interface DirectoryEntry {
+  name: string;
+  path: string;
+  isGitRepo: boolean;
+  isHidden: boolean;
+  isSymlink: boolean;
+}
+
+export interface ListDirectoriesResult {
+  current: DirectoryEntry;
+  parent: DirectoryEntry | null;
+  siblings: DirectoryEntry[];
+  children: DirectoryEntry[];
+  isGitRepo: boolean;
+  gitRoot?: string;
+  truncated: boolean;
+}
+
+export interface CdResult {
+  executed: boolean;
+  copiedPath?: string;
+  reason?: string;
+}
+
+export type PromptState = "prompt" | "input" | "running";
+
+export interface PtyStateEvent {
+  ptyId: string;
+  cwd: string;
+  host?: string;
+  isRemote: boolean;
+  promptState: PromptState;
+  inAltScreen: boolean;
+  promptSeq: number;
+  lastExitCode?: number;
+}
+
 export type RawPtyChunk = ArrayBuffer | Uint8Array | number[];
 
 export function toUint8Array(chunk: RawPtyChunk): Uint8Array {
@@ -130,6 +184,10 @@ export async function updateConfig(
   return invoke<ConfigResponse>("update_config", { config, expectedRevision });
 }
 
+export function isTauri(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
 export async function spawnPty(params: {
   ptyId: string;
   tabId: string;
@@ -140,6 +198,9 @@ export async function spawnPty(params: {
   rows: number;
   onData: (chunk: Uint8Array) => void;
 }): Promise<SpawnPtyResponse> {
+  if (!isTauri()) {
+    throw new Error("Running in browser preview (no Tauri PTY backend).");
+  }
   const channel = new Channel<RawPtyChunk>();
   channel.onmessage = (payload) => {
     params.onData(toUint8Array(payload));
@@ -177,7 +238,55 @@ export async function killPty(ptyId: string): Promise<void> {
 export async function listenPtyExit(
   handler: (event: PtyExitEvent) => void
 ): Promise<UnlistenFn> {
+  if (!isTauri()) {
+    return () => {};
+  }
   return listen<PtyExitEvent>("pty://exit", (event) => {
     handler(event.payload);
   });
+}
+
+export async function listenPtyState(
+  handler: (event: PtyStateEvent) => void
+): Promise<UnlistenFn> {
+  if (!isTauri()) {
+    return () => {};
+  }
+  return listen<PtyStateEvent>("pty://state", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function detectShells(): Promise<ShellInfo[]> {
+  if (!isTauri()) return [];
+  return invoke<ShellInfo[]>("detect_shells");
+}
+
+export async function listDirectories(
+  cwd: string,
+  filter?: string,
+  showHidden = false
+): Promise<ListDirectoriesResult> {
+  if (!isTauri()) {
+    throw new Error("Directory listing requires the Tauri backend.");
+  }
+  return invoke<ListDirectoriesResult>("list_directories", {
+    cwd,
+    filter: filter || undefined,
+    showHidden,
+  });
+}
+
+export async function cdToDirectory(
+  ptyId: string,
+  targetPath: string
+): Promise<CdResult> {
+  if (!isTauri()) {
+    return {
+      executed: false,
+      copiedPath: targetPath,
+      reason: "preview_mode",
+    };
+  }
+  return invoke<CdResult>("cd_to_directory", { ptyId, targetPath });
 }

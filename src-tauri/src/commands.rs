@@ -4,7 +4,12 @@ use tauri::{AppHandle, State};
 
 use crate::config::{AppConfig, ConfigManager, ConfigResponse};
 use crate::error::AppResult;
+use crate::pty::vt_parser::PromptState;
 use crate::pty::{PtyManager, SpawnPtyResponse};
+use crate::shells::{
+    detect_shells as detect_os_shells, format_cd_command, list_directories as list_os_directories,
+    CdResult, ListDirectoriesResult, ShellInfo,
+};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,4 +86,56 @@ pub fn resize_pty(
 #[tauri::command]
 pub fn kill_pty(manager: State<'_, PtyManager>, pty_id: String) -> AppResult<()> {
     manager.kill(&pty_id)
+}
+
+#[tauri::command]
+pub fn detect_shells() -> Vec<ShellInfo> {
+    detect_os_shells()
+}
+
+#[tauri::command]
+pub fn list_directories(
+    cwd: String,
+    filter: Option<String>,
+    show_hidden: Option<bool>,
+) -> AppResult<ListDirectoriesResult> {
+    list_os_directories(&cwd, filter.as_deref(), show_hidden.unwrap_or(false))
+}
+
+#[tauri::command]
+pub fn cd_to_directory(
+    manager: State<'_, PtyManager>,
+    pty_id: String,
+    target_path: String,
+) -> AppResult<CdResult> {
+    let (state, kind) = manager.state_and_kind(&pty_id)?;
+    if state.is_remote {
+        return Ok(CdResult {
+            executed: false,
+            copied_path: Some(target_path),
+            reason: Some("remote_session".to_string()),
+        });
+    }
+    if state.in_alt_screen {
+        return Ok(CdResult {
+            executed: false,
+            copied_path: Some(target_path),
+            reason: Some("alt_screen_active".to_string()),
+        });
+    }
+    if state.prompt_state == PromptState::Running {
+        return Ok(CdResult {
+            executed: false,
+            copied_path: Some(target_path),
+            reason: Some("command_running".to_string()),
+        });
+    }
+
+    let cmd = format_cd_command(kind, &target_path);
+    manager.write(&pty_id, cmd.into_bytes())?;
+    Ok(CdResult {
+        executed: true,
+        copied_path: None,
+        reason: None,
+    })
 }

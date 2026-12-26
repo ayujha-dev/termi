@@ -18,6 +18,7 @@
   --termi-pill-hover: rgba(255, 255, 255, 0.11);
   --termi-kbd-bg: rgba(255, 255, 255, 0.08);
   --termi-selection: rgba(228, 228, 231, 0.22);
+  --termi-popover-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
 }
 
 :root[data-theme="light"] {
@@ -38,6 +39,7 @@
   --termi-pill-hover: rgba(0, 0, 0, 0.095);
   --termi-kbd-bg: rgba(0, 0, 0, 0.06);
   --termi-selection: rgba(24, 24, 27, 0.16);
+  --termi-popover-shadow: 0 10px 24px rgba(0, 0, 0, 0.1);
 }
 
 html,

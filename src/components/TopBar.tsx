@@ -1,7 +1,17 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isTauri } from "../lib/ipc";
 import { findLeaf, useTabsStore } from "../stores/tabsStore";
 import { useConfigStore } from "../stores/configStore";
+import { DirectoryDropdown } from "./DirectoryDropdown";
+import { ShellSwitcher, type ShellMenuPosition } from "./ShellSwitcher";
+
+interface TopBarProps {
+  dirDropdownOpen: boolean;
+  onToggleDirDropdown: () => void;
+  onCloseDirDropdown: () => void;
+  onNotice: (message: string) => void;
+}
 
 function formatShortCwd(cwd: string): string {
   if (!cwd || cwd === "~") return "~";
@@ -10,8 +20,14 @@ function formatShortCwd(cwd: string): string {
   return `…/${parts.slice(-2).join("/")}`;
 }
 
-export function TopBar() {
+export function TopBar({
+  dirDropdownOpen,
+  onToggleDirDropdown,
+  onCloseDirDropdown,
+  onNotice,
+}: TopBarProps) {
   const os = useConfigStore((s) => s.platform.os);
+  const shells = useConfigStore((s) => s.shells);
   const vibrancy = useConfigStore((s) => s.config.appearance.vibrancy);
   const opacity = useConfigStore((s) => s.config.appearance.opacity);
   const fontFamily = useConfigStore((s) => s.config.appearance.font_family);
@@ -21,16 +37,24 @@ export function TopBar() {
   const setActiveTab = useTabsStore((s) => s.setActiveTab);
   const createTab = useTabsStore((s) => s.createTab);
   const closeTab = useTabsStore((s) => s.closeTab);
+  const switchPaneShell = useTabsStore((s) => s.switchPaneShell);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
-  const [copiedCwd, setCopiedCwd] = useState(false);
+  const [shellMenu, setShellMenu] = useState<{
+    mode: "switch" | "new-tab";
+    tabId: string;
+    paneId: string;
+    currentShellId: string;
+    position: ShellMenuPosition;
+  } | null>(null);
 
   const isMac = os === "macos";
   const isWindows = os === "windows";
   const solidSurface = !vibrancy || opacity >= 0.999;
 
   useEffect(() => {
+    if (!isTauri()) return;
     let disposed = false;
     const win = getCurrentWindow();
 
@@ -68,19 +92,34 @@ export function TopBar() {
     : null;
   const fullCwd = activeLeaf?.cwd ?? "~";
   const cwdLabel = formatShortCwd(fullCwd);
+  const dirShortcutLabel = isMac ? "⌘P" : "Ctrl+Shift+P";
 
-  useEffect(() => {
-    if (!copiedCwd) return;
-    const timer = window.setTimeout(() => setCopiedCwd(false), 1200);
-    return () => window.clearTimeout(timer);
-  }, [copiedCwd]);
+  const openShellMenuForTab = (
+    tabId: string,
+    rect: DOMRect
+  ) => {
+    const tab = tabs.find((t) => t.id === tabId);
+    const leaf = tab ? findLeaf(tab.root, tab.activePaneId) : null;
+    if (!tab || !leaf) return;
+    onCloseDirDropdown();
+    setShellMenu({
+      mode: "switch",
+      tabId: tab.id,
+      paneId: leaf.paneId,
+      currentShellId: leaf.shellId,
+      position: { left: rect.left, top: rect.bottom + 4 },
+    });
+  };
 
-  const handleCopyCwd = () => {
-    if (!navigator.clipboard?.writeText) return;
-    void navigator.clipboard
-      .writeText(fullCwd)
-      .then(() => setCopiedCwd(true))
-      .catch(() => {});
+  const openNewTabPicker = (rect: DOMRect) => {
+    onCloseDirDropdown();
+    setShellMenu({
+      mode: "new-tab",
+      tabId: activeTab?.id ?? "",
+      paneId: activeLeaf?.paneId ?? "",
+      currentShellId: activeLeaf?.shellId ?? "auto",
+      position: { left: rect.left, top: rect.bottom + 4 },
+    });
   };
 
   const handleToggleMaximize = () => {
@@ -104,53 +143,48 @@ export function TopBar() {
   const cwdPill = (
     <button
       type="button"
-      onClick={handleCopyCwd}
-      aria-label={
-        copiedCwd
-          ? `Copied directory path: ${fullCwd}`
-          : `Current directory: ${fullCwd}. Click to copy path`
-      }
-      title={copiedCwd ? "Copied path" : `${fullCwd} (click to copy)`}
-      className="termi-no-drag flex h-6 max-w-[216px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--termi-border)] bg-[var(--termi-pill-bg)] px-2 text-[11.5px] tracking-[-0.01em] text-[var(--termi-text)] transition-colors duration-150 hover:border-[var(--termi-border-strong)] hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
+      data-termi-cwd-pill
+      onClick={() => {
+        setShellMenu(null);
+        onToggleDirDropdown();
+      }}
+      aria-expanded={dirDropdownOpen}
+      aria-haspopup="dialog"
+      aria-label={`Current directory: ${fullCwd}. Open directory switcher (${dirShortcutLabel})`}
+      title={`${fullCwd} (${dirShortcutLabel})`}
+      className="termi-no-drag flex h-6 max-w-[232px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11.5px] tracking-[-0.01em] text-[var(--termi-text)] transition-colors duration-150 hover:border-[var(--termi-border-strong)] hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
       style={{
         fontFamily: `"${fontFamily}", ui-monospace, SFMono-Regular, Menlo, monospace`,
+        backgroundColor: dirDropdownOpen
+          ? "var(--termi-tab-active)"
+          : "var(--termi-pill-bg)",
+        borderColor: dirDropdownOpen
+          ? "var(--termi-border-strong)"
+          : "var(--termi-border)",
       }}
     >
-      {copiedCwd ? (
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 16 16"
-          fill="none"
-          aria-hidden="true"
-          className="shrink-0 opacity-85"
-        >
-          <path
-            d="M3.25 8.5L6.5 11.75L12.75 4.75"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-      ) : (
-        <svg
-          width="12"
-          height="12"
-          viewBox="0 0 16 16"
-          fill="none"
-          aria-hidden="true"
-          className="shrink-0 opacity-65"
-        >
-          <path
-            d="M2.25 4.25C2.25 3.69772 2.69772 3.25 3.25 3.25H6.2L7.5 4.75H12.75C13.3023 4.75 13.75 5.19772 13.75 5.75V11.75C13.75 12.3023 13.3023 12.75 12.75 12.75H3.25C2.69772 12.75 2.25 12.3023 2.25 11.75V4.25Z"
-            stroke="currentColor"
-            strokeWidth="1.25"
-            strokeLinejoin="round"
-          />
-        </svg>
+      <svg
+        width="12"
+        height="12"
+        viewBox="0 0 16 16"
+        fill="none"
+        aria-hidden="true"
+        className="shrink-0 opacity-65"
+      >
+        <path
+          d="M2.25 4.25C2.25 3.69772 2.69772 3.25 3.25 3.25H6.2L7.5 4.75H12.75C13.3023 4.75 13.75 5.19772 13.75 5.75V11.75C13.75 12.3023 13.3023 12.75 12.75 12.75H3.25C2.69772 12.75 2.25 12.3023 2.25 11.75V4.25Z"
+          stroke="currentColor"
+          strokeWidth="1.25"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span className="truncate">{cwdLabel}</span>
+      {activeLeaf?.isRemote && (
+        <span
+          title={activeLeaf.host ? `Remote host: ${activeLeaf.host}` : "Remote session"}
+          className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-55"
+        />
       )}
-      <span className="truncate">{copiedCwd ? "Copied" : cwdLabel}</span>
     </button>
   );
 
@@ -158,10 +192,14 @@ export function TopBar() {
     <button
       type="button"
       aria-label="New tab"
-      title="New tab (Shift-click to inherit directory)"
+      title="New tab (Shift-click for active directory or shell picker)"
       onClick={(e) => {
-        const cwd = e.shiftKey ? activeLeaf?.cwd : undefined;
-        createTab({ cwd });
+        if (e.shiftKey) {
+          openNewTabPicker(e.currentTarget.getBoundingClientRect());
+          return;
+        }
+        setShellMenu(null);
+        createTab();
       }}
       className="termi-no-drag flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--termi-text-muted)] transition-colors duration-150 hover:bg-[var(--termi-tab-hover)] hover:text-[var(--termi-text)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
     >
@@ -214,6 +252,11 @@ export function TopBar() {
                 aria-selected={isActive}
                 tabIndex={isActive ? 0 : -1}
                 onClick={() => setActiveTab(tab.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setActiveTab(tab.id);
+                  openShellMenuForTab(tab.id, e.currentTarget.getBoundingClientRect());
+                }}
                 onAuxClick={(e) => {
                   if (e.button === 1) {
                     e.preventDefault();
@@ -256,6 +299,39 @@ export function TopBar() {
                 <span className="min-w-0 flex-1 truncate text-[12px] font-medium tracking-[-0.01em]">
                   {label}
                 </span>
+                {isActive && (
+                  <button
+                    type="button"
+                    aria-label={`Switch shell for ${label}`}
+                    title="Switch shell (or right-click tab)"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      if (shellMenu?.mode === "switch" && shellMenu.tabId === tab.id) {
+                        setShellMenu(null);
+                      } else {
+                        openShellMenuForTab(tab.id, rect);
+                      }
+                    }}
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded opacity-50 transition-opacity duration-150 hover:bg-[var(--termi-pill-hover)] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
+                  >
+                    <svg
+                      width="9"
+                      height="9"
+                      viewBox="0 0 12 12"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M3 4.5L6 7.5L9 4.5"
+                        stroke="currentColor"
+                        strokeWidth="1.35"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label={`Close ${label}`}
@@ -335,6 +411,40 @@ export function TopBar() {
           </button>
         </div>
       )}
+
+      <DirectoryDropdown
+        open={dirDropdownOpen}
+        onClose={onCloseDirDropdown}
+        anchorAlign={isWindows ? "left" : "right"}
+        initialCwd={fullCwd}
+        ptyId={activeLeaf?.ptyId ?? null}
+        isRemote={activeLeaf?.isRemote ?? false}
+        solidSurface={solidSurface}
+        fontFamily={fontFamily}
+        onNotice={onNotice}
+      />
+
+      <ShellSwitcher
+        open={shellMenu !== null}
+        position={shellMenu?.position ?? { left: 10, top: 42 }}
+        mode={shellMenu?.mode ?? "switch"}
+        shells={shells}
+        currentShellId={shellMenu?.currentShellId}
+        activeCwd={fullCwd}
+        solidSurface={solidSurface}
+        fontFamily={fontFamily}
+        onClose={() => setShellMenu(null)}
+        onNewTabInCwd={() => {
+          createTab({ cwd: fullCwd !== "~" ? fullCwd : undefined });
+        }}
+        onSelectShell={(shellId, cwd) => {
+          if (shellMenu?.mode === "switch") {
+            switchPaneShell(shellMenu.tabId, shellMenu.paneId, shellId);
+          } else {
+            createTab({ shellId, cwd });
+          }
+        }}
+      />
     </header>
   );
 }

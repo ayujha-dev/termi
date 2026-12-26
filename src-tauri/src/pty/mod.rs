@@ -1,4 +1,5 @@
 pub mod process_tree;
+pub mod vt_parser;
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -15,7 +16,10 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter};
 
 use crate::error::{AppError, AppResult};
+use crate::shells::shims::{apply_shell_shim, SessionShim};
+use crate::shells::{detect_shells, ShellKind};
 use process_tree::ProcessTreeGuard;
+use vt_parser::{PtyStateSnapshot, VtParser};
 
 const BATCH_FLUSH_BYTES: usize = 16 * 1024;
 const BATCH_FLUSH_INTERVAL: Duration = Duration::from_millis(10);
@@ -50,6 +54,9 @@ struct PtySession {
     stop: Arc<AtomicBool>,
     process_tree: ProcessTreeGuard,
     last_size: (u16, u16),
+    shell_kind: ShellKind,
+    state: Arc<Mutex<PtyStateSnapshot>>,
+    _shim: Option<SessionShim>,
 }
 
 pub struct PtyManager {
@@ -85,7 +92,7 @@ impl PtyManager {
         }
 
         let (cols, rows) = clamp_dimensions(cols, rows);
-        let (resolved_shell_id, shell_path) = resolve_default_shell(shell_id.as_deref());
+        let (resolved_shell_id, shell_path, shell_kind) = resolve_shell(shell_id.as_deref());
 
         let pty_system = native_pty_system();
         let pair = pty_system
@@ -98,13 +105,22 @@ impl PtyManager {
             .map_err(|e| AppError::new("pty_open_failed", e.to_string()))?;
 
         let mut cmd = CommandBuilder::new(&shell_path);
-        #[cfg(unix)]
-        cmd.arg("-l");
+        if shell_kind == ShellKind::Wsl {
+            if let Some(distro) = resolved_shell_id.strip_prefix("wsl:") {
+                cmd.args(["-d", distro]);
+            }
+        } else {
+            #[cfg(unix)]
+            cmd.arg("-l");
+        }
 
         let start_cwd = resolve_start_cwd(cwd.as_deref());
-        cmd.cwd(start_cwd);
+        let initial_cwd_str = start_cwd.to_string_lossy().to_string();
+        cmd.cwd(&start_cwd);
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+
+        let shim = apply_shell_shim(&mut cmd, &pty_id, shell_kind);
 
         let mut child = pair
             .slave
@@ -128,18 +144,31 @@ impl PtyManager {
         let (read_tx, read_rx) = mpsc::sync_channel::<Vec<u8>>(READER_QUEUE_CAP);
         let (writer_tx, writer_rx) = mpsc::sync_channel::<Vec<u8>>(WRITER_QUEUE_CAP);
 
-        // 1. Dedicated blocking PTY reader thread.
+        let initial_parser = VtParser::new(pty_id.clone(), initial_cwd_str);
+        let shared_state = Arc::new(Mutex::new(initial_parser.snapshot()));
+
+        // 1. Dedicated blocking PTY reader thread (also parses OSC 7/133 + alt-screen).
         {
             let stop = Arc::clone(&stop);
+            let shared_state = Arc::clone(&shared_state);
+            let app_state = app.clone();
             thread::Builder::new()
                 .name(format!("termi-pty-read-{pty_id}"))
                 .spawn(move || {
+                    let mut parser = initial_parser;
                     let mut buf = vec![0u8; READ_BUF_BYTES];
                     while !stop.load(Ordering::Relaxed) {
                         match reader.read(&mut buf) {
                             Ok(0) => break,
                             Ok(n) => {
-                                if read_tx.send(buf[..n].to_vec()).is_err() {
+                                let chunk = &buf[..n];
+                                if let Some(snapshot) = parser.feed(chunk) {
+                                    if let Ok(mut guard) = shared_state.lock() {
+                                        *guard = snapshot.clone();
+                                    }
+                                    let _ = app_state.emit("pty://state", snapshot);
+                                }
+                                if read_tx.send(chunk.to_vec()).is_err() {
                                     break;
                                 }
                             }
@@ -179,7 +208,6 @@ impl PtyManager {
                                 }
                                 batch.extend_from_slice(&chunk);
 
-                                // Drain any immediately available chunks without sleeping.
                                 while batch.len() < BATCH_FLUSH_BYTES {
                                     match read_rx.try_recv() {
                                         Ok(more) => batch.extend_from_slice(&more),
@@ -240,7 +268,7 @@ impl PtyManager {
                 .map_err(|e| AppError::new("thread_spawn_failed", e.to_string()))?;
         }
 
-        // 3. Dedicated blocking writer thread (prevents stalled child from blocking tokio).
+        // 3. Dedicated blocking writer thread.
         {
             let stop = Arc::clone(&stop);
             thread::Builder::new()
@@ -288,6 +316,9 @@ impl PtyManager {
             stop,
             process_tree,
             last_size: (cols, rows),
+            shell_kind,
+            state: shared_state,
+            _shim: shim,
         };
 
         let mut map = self
@@ -319,6 +350,22 @@ impl PtyManager {
             .writer_tx
             .try_send(data)
             .map_err(|e| AppError::new("pty_write_failed", e.to_string()).retryable(true))
+    }
+
+    pub fn state_and_kind(&self, pty_id: &str) -> AppResult<(PtyStateSnapshot, ShellKind)> {
+        let map = self
+            .sessions
+            .lock()
+            .map_err(|_| AppError::new("pty_lock_poisoned", "PTY manager lock poisoned"))?;
+        let session = map
+            .get(pty_id)
+            .ok_or_else(|| AppError::new("pty_not_found", format!("Unknown PTY: {pty_id}")))?;
+        let snap = session
+            .state
+            .lock()
+            .map_err(|_| AppError::new("pty_lock_poisoned", "PTY state lock poisoned"))?
+            .clone();
+        Ok((snap, session.shell_kind))
     }
 
     pub fn resize(&self, pty_id: &str, cols: u16, rows: u16) -> AppResult<()> {
@@ -384,37 +431,36 @@ fn resolve_start_cwd(cwd: Option<&str>) -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
 
-fn resolve_default_shell(requested: Option<&str>) -> (String, String) {
+fn resolve_shell(requested: Option<&str>) -> (String, String, ShellKind) {
+    let available = detect_shells();
+
     if let Some(req) = requested {
-        if !req.is_empty() && req != "auto" && PathBuf::from(req).exists() {
-            return (req.to_string(), req.to_string());
+        if !req.is_empty() && req != "auto" {
+            if let Some(matched) = available.iter().find(|s| s.id == req || s.path == req) {
+                return (matched.id.clone(), matched.path.clone(), matched.kind);
+            }
+            if PathBuf::from(req).exists() {
+                let kind = ShellKind::from_path(req);
+                return (req.to_string(), req.to_string(), kind);
+            }
         }
+    }
+
+    if let Some(def) = available.iter().find(|s| s.is_default).or_else(|| available.first()) {
+        return (def.id.clone(), def.path.clone(), def.kind);
     }
 
     #[cfg(unix)]
     {
-        if let Ok(shell) = std::env::var("SHELL") {
-            if !shell.is_empty() && PathBuf::from(&shell).exists() {
-                let id = PathBuf::from(&shell)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("sh")
-                    .to_string();
-                return (id, shell);
-            }
-        }
-        if PathBuf::from("/bin/zsh").exists() {
-            return ("zsh".to_string(), "/bin/zsh".to_string());
-        }
-        ("sh".to_string(), "/bin/sh".to_string())
+        ("zsh".to_string(), "/bin/zsh".to_string(), ShellKind::Zsh)
     }
-
     #[cfg(windows)]
     {
-        if let Ok(comspec) = std::env::var("COMSPEC") {
-            return ("cmd".to_string(), comspec);
-        }
-        ("powershell".to_string(), "powershell.exe".to_string())
+        (
+            "powershell".to_string(),
+            "powershell.exe".to_string(),
+            ShellKind::Powershell,
+        )
     }
 }
 

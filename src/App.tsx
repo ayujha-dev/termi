@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { listenPtyExit } from "./lib/ipc";
+import { useCallback, useEffect, useState } from "react";
+import { listenPtyExit, listenPtyState } from "./lib/ipc";
 import { matchShortcut } from "./lib/shortcuts";
 import { useConfigStore } from "./stores/configStore";
 import { useTabsStore } from "./stores/tabsStore";
@@ -21,6 +21,20 @@ export default function App() {
   const cycleTab = useTabsStore((s) => s.cycleTab);
   const selectTabIndex = useTabsStore((s) => s.selectTabIndex);
   const markPtyExited = useTabsStore((s) => s.markPtyExited);
+  const updatePaneStateByPty = useTabsStore((s) => s.updatePaneStateByPty);
+
+  const [dirDropdownOpen, setDirDropdownOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+  }, []);
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   useEffect(() => {
     void bootstrap();
@@ -40,15 +54,19 @@ export default function App() {
     return () => mq.removeEventListener("change", sync);
   }, [themeMode, setResolvedTheme]);
 
-  // Subscribe to PTY exit events.
+  // Subscribe to PTY exit and authoritative VT state events.
   useEffect(() => {
-    const unlistenPromise = listenPtyExit(({ ptyId, exitCode }) => {
+    const unlistenExit = listenPtyExit(({ ptyId, exitCode }) => {
       markPtyExited(ptyId, exitCode);
     });
+    const unlistenState = listenPtyState((snapshot) => {
+      updatePaneStateByPty(snapshot);
+    });
     return () => {
-      void unlistenPromise.then((fn) => fn());
+      void unlistenExit.then((fn) => fn());
+      void unlistenState.then((fn) => fn());
     };
-  }, [markPtyExited]);
+  }, [markPtyExited, updatePaneStateByPty]);
 
   // OS-adaptive global shortcuts.
   useEffect(() => {
@@ -63,6 +81,8 @@ export default function App() {
         const current = useTabsStore.getState();
         const active = current.tabs.find((t) => t.id === current.activeTabId);
         if (active) closePane(active.id, active.activePaneId);
+      } else if (action === "directory-dropdown") {
+        setDirDropdownOpen((open) => !open);
       } else if (action === "split-vertical") {
         splitActivePane("vertical");
       } else if (action === "split-horizontal") {
@@ -82,7 +102,12 @@ export default function App() {
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
-      <TopBar />
+      <TopBar
+        dirDropdownOpen={dirDropdownOpen}
+        onToggleDirDropdown={() => setDirDropdownOpen((open) => !open)}
+        onCloseDirDropdown={() => setDirDropdownOpen(false)}
+        onNotice={showNotice}
+      />
 
       {/* Background tabs stay mounted via CSS visibility layering (never display: none). */}
       <main className="relative min-h-0 flex-1 overflow-hidden">
@@ -107,6 +132,16 @@ export default function App() {
             </div>
           );
         })}
+
+        {notice && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none fixed right-3 bottom-3 z-50 rounded-md border border-[var(--termi-border-strong)] bg-[var(--termi-chrome-solid)] px-3 py-1.5 text-[11.5px] text-[var(--termi-text)]"
+          >
+            {notice}
+          </div>
+        )}
       </main>
     </div>
   );

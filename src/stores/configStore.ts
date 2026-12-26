@@ -1,9 +1,11 @@
 import { create } from "zustand";
 import {
+  detectShells,
   getConfig,
   getPlatformInfo,
   type AppConfig,
   type PlatformInfo,
+  type ShellInfo,
 } from "../lib/ipc";
 
 const DEFAULT_CONFIG: AppConfig = {
@@ -77,6 +79,7 @@ interface ConfigState {
   revision: string;
   warnings: string[];
   platform: PlatformInfo;
+  shells: ShellInfo[];
   resolvedTheme: "dark" | "light";
   loaded: boolean;
   bootstrap: () => Promise<void>;
@@ -88,20 +91,23 @@ export const useConfigStore = create<ConfigState>((set) => ({
   revision: "",
   warnings: [],
   platform: DEFAULT_PLATFORM,
+  shells: [],
   resolvedTheme: resolveTheme("system"),
   loaded: false,
 
   bootstrap: async () => {
     try {
-      const [platform, cfg] = await Promise.all([
+      const [platform, cfg, shells] = await Promise.all([
         getPlatformInfo(),
         getConfig(),
+        detectShells().catch(() => []),
       ]);
       set({
         platform,
         config: cfg.config,
         revision: cfg.revision,
         warnings: cfg.warnings,
+        shells,
         resolvedTheme: resolveTheme(cfg.config.appearance.theme),
         loaded: true,
       });

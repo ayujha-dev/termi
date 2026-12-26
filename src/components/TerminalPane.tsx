@@ -7,6 +7,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import "@xterm/xterm/css/xterm.css";
 
 import { killPty, resizePty, spawnPty, writePty } from "../lib/ipc";
+import { attachOscParser } from "../lib/oscParser";
 import { useConfigStore } from "../stores/configStore";
 import { useTabsStore, type LeafPane } from "../stores/tabsStore";
 
@@ -71,6 +72,7 @@ export function TerminalPane({
 
   const setActivePane = useTabsStore((s) => s.setActivePane);
   const setPanePty = useTabsStore((s) => s.setPanePty);
+  const updatePaneOsc = useTabsStore((s) => s.updatePaneOsc);
   const restartPane = useTabsStore((s) => s.restartPane);
   const closePane = useTabsStore((s) => s.closePane);
   const setPaneTitle = useTabsStore((s) => s.setPaneTitle);
@@ -165,6 +167,19 @@ export function TerminalPane({
 
     terminalRef.current = term;
     fitAddonRef.current = fitAddon;
+
+    const oscParser = attachOscParser(term, {
+      onCwd: ({ path, host }) => {
+        updatePaneOsc(tabId, pane.paneId, { cwd: path, host });
+      },
+      onPrompt: ({ promptState, incrementPromptSeq, lastExitCode }) => {
+        updatePaneOsc(tabId, pane.paneId, {
+          promptState,
+          incrementPromptSeq,
+          lastExitCode,
+        });
+      },
+    });
 
     const titleDisposable = term.onTitleChange((title) => {
       if (title.trim()) setPaneTitle(tabId, pane.paneId, title.trim());
@@ -291,6 +306,7 @@ export function TerminalPane({
       observer.disconnect();
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
+      oscParser.dispose();
       titleDisposable.dispose();
       dataDisposable.dispose();
       binaryDisposable.dispose();
@@ -305,6 +321,17 @@ export function TerminalPane({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabId, pane.paneId, pane.spawnNonce]);
+
+  // Restore terminal focus when floating overlays close.
+  useEffect(() => {
+    if (!isTabActive || !isPaneFocused || pane.exited) return;
+    const onRestoreFocus = () => {
+      terminalRef.current?.focus();
+    };
+    window.addEventListener("termi:focus-terminal", onRestoreFocus);
+    return () =>
+      window.removeEventListener("termi:focus-terminal", onRestoreFocus);
+  }, [isTabActive, isPaneFocused, pane.exited]);
 
   // Handle Enter / Esc when process has exited.
   useEffect(() => {

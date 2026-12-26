@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { killPty } from "../lib/ipc";
+import { killPty, type PromptState, type PtyStateEvent } from "../lib/ipc";
 
 export type SplitDirection = "horizontal" | "vertical";
 
@@ -9,7 +9,12 @@ export interface LeafPane {
   ptyId: string | null;
   shellId: string;
   cwd: string;
+  host?: string;
   isRemote: boolean;
+  promptState: PromptState;
+  inAltScreen: boolean;
+  promptSeq: number;
+  lastExitCode?: number;
   title: string;
   exitCode?: number | null;
   exited: boolean;
@@ -51,6 +56,9 @@ function makeLeaf(shellId = "auto", cwd = "~"): LeafPane {
     shellId,
     cwd,
     isRemote: false,
+    promptState: "prompt",
+    inAltScreen: false,
+    promptSeq: 0,
     title: "shell",
     exitCode: undefined,
     exited: false,
@@ -210,6 +218,19 @@ interface TabsState {
     shellId: string
   ) => void;
   markPtyExited: (ptyId: string, exitCode: number | null) => void;
+  updatePaneStateByPty: (event: PtyStateEvent) => void;
+  updatePaneOsc: (
+    tabId: string,
+    paneId: string,
+    patch: {
+      cwd?: string;
+      host?: string;
+      promptState?: PromptState;
+      incrementPromptSeq?: boolean;
+      lastExitCode?: number;
+    }
+  ) => void;
+  switchPaneShell: (tabId: string, paneId: string, shellId: string) => void;
   restartPane: (tabId: string, paneId: string) => void;
   setPaneTitle: (tabId: string, paneId: string, title: string) => void;
 }
@@ -369,6 +390,86 @@ export const useTabsStore = create<TabsState>((set, get) => ({
           exitCode,
         })),
       })),
+    }));
+  },
+
+  updatePaneStateByPty: (event) => {
+    set((state) => ({
+      tabs: state.tabs.map((tab) => ({
+        ...tab,
+        root: updateLeafByPty(tab.root, event.ptyId, (leaf) => ({
+          ...leaf,
+          cwd: event.cwd || leaf.cwd,
+          host: event.host,
+          isRemote: event.isRemote,
+          promptState: event.promptState,
+          inAltScreen: event.inAltScreen,
+          promptSeq: Math.max(leaf.promptSeq, event.promptSeq),
+          lastExitCode:
+            event.lastExitCode !== undefined
+              ? event.lastExitCode
+              : leaf.lastExitCode,
+        })),
+      })),
+    }));
+  },
+
+  updatePaneOsc: (tabId, paneId, patch) => {
+    set((state) => ({
+      tabs: state.tabs.map((tab) =>
+        tab.id === tabId
+          ? {
+              ...tab,
+              root: updateLeaf(tab.root, paneId, (leaf) => ({
+                ...leaf,
+                cwd: patch.cwd !== undefined ? patch.cwd : leaf.cwd,
+                host: patch.host !== undefined ? patch.host : leaf.host,
+                promptState:
+                  patch.promptState !== undefined
+                    ? patch.promptState
+                    : leaf.promptState,
+                promptSeq: patch.incrementPromptSeq
+                  ? leaf.promptSeq + 1
+                  : leaf.promptSeq,
+                lastExitCode:
+                  patch.lastExitCode !== undefined
+                    ? patch.lastExitCode
+                    : leaf.lastExitCode,
+              })),
+            }
+          : tab
+      ),
+    }));
+  },
+
+  switchPaneShell: (tabId, paneId, shellId) => {
+    const tab = get().tabs.find((t) => t.id === tabId);
+    const leaf = tab ? findLeaf(tab.root, paneId) : null;
+    if (!leaf) return;
+    if (leaf.shellId === shellId && !leaf.exited) return;
+    if (leaf.ptyId) {
+      safeKill(leaf.ptyId);
+    }
+
+    set((state) => ({
+      tabs: state.tabs.map((t) =>
+        t.id === tabId
+          ? {
+              ...t,
+              root: updateLeaf(t.root, paneId, (cur) => ({
+                ...cur,
+                ptyId: null,
+                shellId,
+                title: shellId,
+                promptState: "prompt",
+                inAltScreen: false,
+                exited: false,
+                exitCode: undefined,
+                spawnNonce: cur.spawnNonce + 1,
+              })),
+            }
+          : t
+      ),
     }));
   },
 

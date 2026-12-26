@@ -2,14 +2,17 @@ pub mod commands;
 pub mod config;
 pub mod error;
 pub mod pty;
+pub mod shells;
 
 use tauri::{Manager, RunEvent};
 
 use config::ConfigManager;
 use pty::PtyManager;
+use shells::shims::gc_stale_shims;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    gc_stale_shims();
     let config_manager = ConfigManager::load_default();
     let pty_manager = PtyManager::new();
 
@@ -27,6 +30,9 @@ pub fn run() {
             commands::write_pty,
             commands::resize_pty,
             commands::kill_pty,
+            commands::detect_shells,
+            commands::list_directories,
+            commands::cd_to_directory,
         ])
         .build(tauri::generate_context!())
         .expect("error while building termi application");

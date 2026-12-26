@@ -3,6 +3,7 @@ export type ShortcutAction =
   | "close-pane"
   | "split-vertical"
   | "split-horizontal"
+  | "directory-dropdown"
   | "next-tab"
   | "prev-tab"
   | { type: "select-tab"; index: number };
@@ -22,6 +23,7 @@ export function matchShortcut(
     if (event.metaKey && !event.ctrlKey && !event.altKey) {
       if (!event.shiftKey && key === "t") return "new-tab";
       if (!event.shiftKey && key === "w") return "close-pane";
+      if (!event.shiftKey && key === "p") return "directory-dropdown";
       if (!event.shiftKey && key === "d") return "split-vertical";
       if (event.shiftKey && key === "d") return "split-horizontal";
       if (event.shiftKey && key === "]") return "next-tab";
@@ -37,6 +39,7 @@ export function matchShortcut(
   if (event.ctrlKey && !event.metaKey) {
     if (event.shiftKey && !event.altKey && key === "t") return "new-tab";
     if (event.shiftKey && !event.altKey && key === "w") return "close-pane";
+    if (event.shiftKey && !event.altKey && key === "p") return "directory-dropdown";
     if (event.shiftKey && !event.altKey && key === "d") return "split-vertical";
     if (event.altKey && !event.shiftKey && key === "d") return "split-horizontal";
     if (!event.altKey && event.key === "Tab") {
