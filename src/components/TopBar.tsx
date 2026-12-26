@@ -4,12 +4,14 @@ import { isTauri } from "../lib/ipc";
 import { findLeaf, useTabsStore } from "../stores/tabsStore";
 import { useConfigStore } from "../stores/configStore";
 import { DirectoryDropdown } from "./DirectoryDropdown";
+import { GitPill } from "./GitPill";
 import { ShellSwitcher, type ShellMenuPosition } from "./ShellSwitcher";
 
 interface TopBarProps {
   dirDropdownOpen: boolean;
   onToggleDirDropdown: () => void;
   onCloseDirDropdown: () => void;
+  onGitRepoChange?: (inGitRepo: boolean) => void;
   onNotice: (message: string) => void;
 }
 
@@ -24,6 +26,7 @@ export function TopBar({
   dirDropdownOpen,
   onToggleDirDropdown,
   onCloseDirDropdown,
+  onGitRepoChange,
   onNotice,
 }: TopBarProps) {
   const os = useConfigStore((s) => s.platform.os);
@@ -152,7 +155,7 @@ export function TopBar({
       aria-haspopup="dialog"
       aria-label={`Current directory: ${fullCwd}. Open directory switcher (${dirShortcutLabel})`}
       title={`${fullCwd} (${dirShortcutLabel})`}
-      className="termi-no-drag flex h-6 max-w-[232px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11.5px] tracking-[-0.01em] text-[var(--termi-text)] transition-colors duration-150 hover:border-[var(--termi-border-strong)] hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
+      className="termi-no-drag flex h-6 max-w-[232px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11.5px] tracking-[-0.01em] text-[var(--termi-text)] transition-colors duration-150 hover:border-[var(--termi-border-strong)] hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
       style={{
         fontFamily: `"${fontFamily}", ui-monospace, SFMono-Regular, Menlo, monospace`,
         backgroundColor: dirDropdownOpen
@@ -188,6 +191,20 @@ export function TopBar({
     </button>
   );
 
+  const gitPill = activeLeaf ? (
+    <GitPill
+      paneId={activeLeaf.paneId}
+      cwd={fullCwd}
+      ptyId={activeLeaf.ptyId}
+      isRemote={activeLeaf.isRemote}
+      anchorAlign={isWindows ? "left" : "right"}
+      solidSurface={solidSurface}
+      fontFamily={fontFamily}
+      onGitRepoChange={onGitRepoChange}
+      onNotice={onNotice}
+    />
+  ) : null;
+
   const newTabButton = (
     <button
       type="button"
@@ -201,7 +218,7 @@ export function TopBar({
         setShellMenu(null);
         createTab();
       }}
-      className="termi-no-drag flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--termi-text-muted)] transition-colors duration-150 hover:bg-[var(--termi-tab-hover)] hover:text-[var(--termi-text)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
+      className="termi-no-drag flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--termi-text-muted)] transition-colors duration-150 hover:bg-[var(--termi-tab-hover)] hover:text-[var(--termi-text)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
     >
       <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
         <path
@@ -231,8 +248,13 @@ export function TopBar({
         paddingRight: isWindows ? 0 : 10,
       }}
     >
-      {/* Windows: CWD breadcrumb pill sits on the left, clear of caption buttons. */}
-      {isWindows && cwdPill}
+      {/* Windows: CWD breadcrumb pill and Git pill sit on the left, clear of caption buttons. */}
+      {isWindows && (
+        <div className="flex shrink-0 items-center gap-1.5">
+          {cwdPill}
+          {gitPill}
+        </div>
+      )}
 
       {/* Tabs region */}
       <nav
@@ -283,7 +305,7 @@ export function TopBar({
                     setActiveTab(tabs[tabs.length - 1].id);
                   }
                 }}
-                className="termi-no-drag group flex h-[26px] max-w-[184px] min-w-[84px] shrink-0 cursor-default items-center gap-1.5 rounded-md border px-2.5 transition-colors duration-150 hover:bg-[var(--termi-tab-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
+                className="termi-no-drag group flex h-[26px] max-w-[184px] min-w-[84px] shrink-0 cursor-default items-center gap-1.5 rounded-md border px-2.5 transition-colors duration-150 hover:bg-[var(--termi-tab-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
                 style={{
                   backgroundColor: isActive
                     ? "var(--termi-tab-active)"
@@ -313,7 +335,7 @@ export function TopBar({
                         openShellMenuForTab(tab.id, rect);
                       }
                     }}
-                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded opacity-50 transition-opacity duration-150 hover:bg-[var(--termi-pill-hover)] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
+                    className="flex h-4 w-4 shrink-0 items-center justify-center rounded opacity-50 transition-opacity duration-150 hover:bg-[var(--termi-pill-hover)] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
                   >
                     <svg
                       width="9"
@@ -339,8 +361,10 @@ export function TopBar({
                     e.stopPropagation();
                     closeTab(tab.id);
                   }}
-                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded transition-opacity duration-150 hover:bg-[var(--termi-pill-hover)] focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)] ${
-                    isActive ? "opacity-55 hover:opacity-100" : "opacity-0 group-hover:opacity-75"
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded transition-opacity duration-150 hover:bg-[var(--termi-pill-hover)] focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] ${
+                    isActive
+                      ? "opacity-55 hover:opacity-100"
+                      : "opacity-0 group-hover:opacity-75 group-focus-within:opacity-75"
                   }`}
                 >
                   <svg
@@ -366,8 +390,13 @@ export function TopBar({
         {newTabButton}
       </nav>
 
-      {/* macOS: CWD breadcrumb pill sits on the right, clear of traffic lights. */}
-      {!isWindows && cwdPill}
+      {/* macOS: Git pill and CWD breadcrumb pill sit on the right, clear of traffic lights. */}
+      {!isWindows && (
+        <div className="flex shrink-0 items-center gap-1.5">
+          {gitPill}
+          {cwdPill}
+        </div>
+      )}
 
       {/* Windows frameless caption controls (138 px width). */}
       {isWindows && (
@@ -403,7 +432,7 @@ export function TopBar({
             type="button"
             aria-label="Close"
             onClick={handleClose}
-            className="flex h-full flex-1 items-center justify-center text-[var(--termi-text-muted)] transition-colors hover:bg-[#c42b1c] hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
+            className="flex h-full flex-1 items-center justify-center text-[var(--termi-text-muted)] transition-colors hover:bg-[var(--termi-window-close-hover)] hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
               <path d="M1.5 1.5L8.5 8.5M8.5 1.5L1.5 8.5" stroke="currentColor" strokeWidth="1" />

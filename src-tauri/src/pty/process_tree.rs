@@ -14,6 +14,10 @@ mod imp {
             }
         }
 
+        pub fn disarm(&mut self) {
+            self.pgid = 0;
+        }
+
         pub fn terminate(&mut self) {
             if self.pgid <= 0 {
                 return;
@@ -107,6 +111,16 @@ mod imp {
                 }
 
                 Self { job }
+            }
+        }
+
+        pub fn disarm(&mut self) {
+            if !self.job.is_null() {
+                // SAFETY: closes the job handle without terminating processes that already exited.
+                unsafe {
+                    CloseHandle(self.job);
+                }
+                self.job = ptr::null_mut();
             }
         }
 

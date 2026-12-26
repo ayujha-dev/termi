@@ -202,6 +202,8 @@ function safeKill(ptyId: string | null) {
 interface TabsState {
   tabs: Tab[];
   activeTabId: string;
+  isResizingPane: boolean;
+  setResizingPane: (resizing: boolean) => void;
   createTab: (options?: { shellId?: string; cwd?: string }) => void;
   closeTab: (tabId: string) => void;
   setActiveTab: (tabId: string) => void;
@@ -240,6 +242,8 @@ const initialTab = makeTab();
 export const useTabsStore = create<TabsState>((set, get) => ({
   tabs: [initialTab],
   activeTabId: initialTab.id,
+  isResizingPane: false,
+  setResizingPane: (isResizingPane) => set({ isResizingPane }),
 
   createTab: (options) => {
     const tab = makeTab(options?.shellId ?? "auto", options?.cwd ?? "~");

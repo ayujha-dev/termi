@@ -27,6 +27,7 @@ dirs = "6"
 sha2 = "0.10"
 which = "7"
 url = "2"
+notify = "7"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

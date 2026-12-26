@@ -24,6 +24,7 @@ export function SplitPaneView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const updateSplitRatio = useTabsStore((s) => s.updateSplitRatio);
+  const setResizingPane = useTabsStore((s) => s.setResizingPane);
 
   if (node.type === "leaf") {
     return (
@@ -47,6 +48,7 @@ export function SplitPaneView({
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     setIsDragging(true);
+    setResizingPane(true);
 
     const onMove = (moveEvent: PointerEvent) => {
       const nextRatio = isVertical
@@ -57,6 +59,7 @@ export function SplitPaneView({
 
     const onUp = () => {
       setIsDragging(false);
+      setResizingPane(false);
       target.removeEventListener("pointermove", onMove);
       target.removeEventListener("pointerup", onUp);
       target.removeEventListener("pointercancel", onUp);

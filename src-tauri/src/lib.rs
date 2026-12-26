@@ -1,12 +1,16 @@
 pub mod commands;
 pub mod config;
 pub mod error;
+pub mod git;
+pub mod launchers;
 pub mod pty;
 pub mod shells;
 
 use tauri::{Manager, RunEvent};
 
 use config::ConfigManager;
+use git::watcher::GitWatcherPool;
+use git::GitManager;
 use pty::PtyManager;
 use shells::shims::gc_stale_shims;
 
@@ -15,6 +19,8 @@ pub fn run() {
     gc_stale_shims();
     let config_manager = ConfigManager::load_default();
     let pty_manager = PtyManager::new();
+    let git_manager = GitManager::new();
+    let git_watcher_pool = GitWatcherPool::new();
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_os::init())
@@ -22,10 +28,18 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(config_manager)
         .manage(pty_manager)
+        .manage(git_manager)
+        .manage(git_watcher_pool)
+        .setup(|app| {
+            app.state::<ConfigManager>()
+                .start_watcher(app.handle().clone());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_platform_info,
             commands::get_config,
             commands::update_config,
+            commands::open_config_in_editor,
             commands::spawn_pty,
             commands::write_pty,
             commands::resize_pty,
@@ -33,12 +47,21 @@ pub fn run() {
             commands::detect_shells,
             commands::list_directories,
             commands::cd_to_directory,
+            commands::watch_repo,
+            commands::git_check_remote_drift,
+            commands::git_fetch,
+            commands::git_pull,
+            commands::git_push,
+            commands::open_conflicts_in_editor,
+            commands::detect_launchers,
         ])
         .build(tauri::generate_context!())
         .expect("error while building termi application");
 
     app.run(|app_handle, event| {
         if matches!(event, RunEvent::Exit) {
+            app_handle.state::<ConfigManager>().stop_watcher();
+            app_handle.state::<GitWatcherPool>().stop_all();
             app_handle.state::<PtyManager>().kill_all();
         }
     });

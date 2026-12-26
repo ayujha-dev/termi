@@ -49,6 +49,7 @@ struct PtyExitPayload {
 }
 
 struct PtySession {
+    pane_id: String,
     master: Box<dyn MasterPty + Send>,
     writer_tx: SyncSender<Vec<u8>>,
     stop: Arc<AtomicBool>,
@@ -81,6 +82,7 @@ impl PtyManager {
         &self,
         app: AppHandle,
         pty_id: String,
+        pane_id: String,
         shell_id: Option<String>,
         cwd: Option<String>,
         cols: u16,
@@ -208,10 +210,14 @@ impl PtyManager {
                                 }
                                 batch.extend_from_slice(&chunk);
 
+                                let mut drained = false;
                                 while batch.len() < BATCH_FLUSH_BYTES {
                                     match read_rx.try_recv() {
                                         Ok(more) => batch.extend_from_slice(&more),
-                                        Err(_) => break,
+                                        Err(_) => {
+                                            drained = true;
+                                            break;
+                                        }
                                     }
                                 }
 
@@ -219,7 +225,7 @@ impl PtyManager {
                                     || batch_started
                                         .map(|t| t.elapsed() >= BATCH_FLUSH_INTERVAL)
                                         .unwrap_or(false)
-                                    || read_rx.try_recv().is_err();
+                                    || drained;
 
                                 if should_flush && !batch.is_empty() {
                                     let frame = std::mem::replace(
@@ -311,6 +317,7 @@ impl PtyManager {
         }
 
         let session = PtySession {
+            pane_id,
             master: pair.master,
             writer_tx,
             stop,
@@ -395,7 +402,9 @@ impl PtyManager {
         Ok(())
     }
 
-    pub fn kill(&self, pty_id: &str) -> AppResult<()> {
+    /// Kills the PTY session and returns its associated `pane_id` (if any)
+    /// so callers can detach pane-scoped resources such as Git watchers.
+    pub fn kill(&self, pty_id: &str) -> AppResult<Option<String>> {
         let mut map = self
             .sessions
             .lock()
@@ -403,8 +412,9 @@ impl PtyManager {
         if let Some(mut session) = map.remove(pty_id) {
             session.stop.store(true, Ordering::Relaxed);
             session.process_tree.terminate();
+            return Ok(Some(session.pane_id));
         }
-        Ok(())
+        Ok(None)
     }
 
     pub fn kill_all(&self) {

@@ -153,7 +153,7 @@ export function ShellSwitcher({
         top: position.top,
         backgroundColor: solidSurface
           ? "var(--termi-chrome-solid)"
-          : "var(--termi-chrome-bg)",
+          : "var(--termi-overlay-bg)",
         backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
         WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
         boxShadow: "var(--termi-popover-shadow)",

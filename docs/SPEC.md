@@ -139,7 +139,7 @@
 type ShellKind = "zsh" | "bash" | "fish" | "pwsh" | "powershell" | "git_bash" | "wsl";
 
 type PaneNode =
-  | { type: "leaf"; paneId: string; ptyId: string | null; shellId: string; cwd: string; isRemote: boolean; title: string; exitCode?: number }
+  | { type: "leaf"; paneId: string; ptyId: string | null; shellId: string; cwd: string; host?: string; isRemote: boolean; promptState: "prompt" | "input" | "running"; inAltScreen: boolean; promptSeq: number; lastExitCode?: number; title: string; exitCode?: number | null; exited: boolean; spawnNonce: number }
   | { type: "split"; id: string; direction: "horizontal" | "vertical"; ratio: number; first: PaneNode; second: PaneNode };
 
 interface ShellInfo { id: string; label: string; path: string; kind: ShellKind; isDefault: boolean }
@@ -158,7 +158,7 @@ interface GitDriftResult {
   state: "in_sync" | "upstream_moved" | "ahead" | "no_upstream" | "skipped_cooldown" | "auth_required" | "error";
   localSha?: string; remoteSha?: string; remote?: string; branch?: string; checkedAtMs: number; error?: string;
 }
-interface GitActionResult { ok: boolean; action: string; driftDetected: boolean; message: string; stderrTail?: string; conflictedFiles: string[] }
+interface GitActionResult { ok: boolean; action: string; driftDetected: boolean; authRequired: boolean; message: string; stderrTail?: string; conflictedFiles: string[] }
 
 type SummaryEvent =
   | { type: "started"; summaryId: string; redactedCount: number; inputBytes: number }
@@ -180,19 +180,19 @@ interface TranslationResponse {
 
 | Command | JS Payload (`camelCase`) | Returns | Milestone |
 |---|---|---|---|
-| `get_platform_info` | `{}` | `{ os: "macos" \| "windows", isDev: boolean, configPath: string }` | M1 |
-| `spawn_pty` | `{ ptyId, tabId, paneId, shellId?, cwd?, cols, rows, onData: Channel<InvokeResponseBody> }` | `{ ptyId, shellId, shellPath, pid }` | M1 |
+| `get_platform_info` | `{}` | `{ os: "macos" \| "windows" \| "linux", isDev: boolean, configPath: string }` | M1 |
+| `spawn_pty` | `{ ptyId, tabId, paneId, shellId?, cwd?, cols, rows, onData: Channel<InvokeResponseBody> }` | `{ ptyId, shellId, shellPath, pid: number \| null }` | M1 |
 | `write_pty` | `{ ptyId, data: ArrayBuffer \| number[] }` (raw body/chunked for >64 KB) | `()` | M1 |
 | `resize_pty` | `{ ptyId, cols, rows }` (clamped `2..=500` × `1..=300`) | `()` | M1 |
-| `kill_pty` | `{ ptyId }` | `()` | M1 |
-| `get_config` | `{}` | `{ config: AppConfig, revision: string }` | M1 |
-| `update_config` | `{ config: AppConfig, expectedRevision?: string }` | `{ config: AppConfig, revision: string }` | M1 (UI sync M4) |
+| `kill_pty` | `{ ptyId }` (auto-detaches `GitWatcherPool` for pane) | `()` | M1 |
+| `get_config` | `{}` | `{ config: AppConfig, revision: string, warnings: string[] }` (`AppConfig` mirrors TOML `snake_case`) | M1 |
+| `update_config` | `{ config: AppConfig, expectedRevision?: string }` | `{ config: AppConfig, revision: string, warnings: string[] }` | M1 (UI sync M4) |
 | `open_config_in_editor` | `{}` | `()` | M3 |
 | `detect_shells` | `{}` | `ShellInfo[]` | M2 |
 | `list_directories` | `{ cwd, filter?, showHidden? }` | `ListDirectoriesResult` | M2 |
 | `cd_to_directory` | `{ ptyId, targetPath }` | `{ executed: boolean, copiedPath?: string, reason?: string }` | M2 |
 | `watch_repo` | `{ paneId, cwd: string \| null }` (`null` detaches/refcounts) | `GitStatus \| null` | M3 |
-| `git_check_remote_drift` | `{ cwd, force?: boolean }` | `GitDriftResult` | M3 |
+| `git_check_remote_drift` | `{ cwd, force?: boolean, paneId?: string }` | `GitDriftResult` | M3 |
 | `git_fetch` | `{ cwd }` (explicit user click only) | `GitActionResult` | M3 |
 | `git_pull` | `{ cwd, strategy?: "ff-only" \| "rebase" \| "merge" }` | `GitActionResult` | M3 |
 | `git_push` | `{ cwd }` (runs drift check first; no force-push) | `GitActionResult` | M3 |
@@ -217,7 +217,7 @@ interface TranslationResponse {
   - Alt-screen: tracks `CSI ?1049h/l`, `?47h/l`, `?1047h/l`, reset on `RIS` (`\x1bc`).
 - **Low-frequency events:**
   - `pty://state` → `{ ptyId, cwd, host?, isRemote, promptState: "prompt" | "input" | "running", inAltScreen, promptSeq, lastExitCode? }` (coalesced)
-  - `pty://exit` → `{ ptyId, exitCode? }`
+  - `pty://exit` → `{ ptyId, exitCode: number | null }`
   - `git://status` → `{ paneId, cwd, status: GitStatus }`
   - `git://drift` → `{ paneId, cwd, drift: GitDriftResult }`
   - `dialect://confirm` → `{ confirmationId, ptyId, promptSeq, cwd, original, rewritten, safety, explanation? }`

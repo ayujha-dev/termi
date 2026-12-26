@@ -199,7 +199,7 @@ export function DirectoryDropdown({
         [anchorAlign]: 10,
         backgroundColor: solidSurface
           ? "var(--termi-chrome-solid)"
-          : "var(--termi-chrome-bg)",
+          : "var(--termi-overlay-bg)",
         backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
         WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
         boxShadow: "var(--termi-popover-shadow)",

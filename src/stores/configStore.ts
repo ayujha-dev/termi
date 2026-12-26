@@ -3,7 +3,9 @@ import {
   detectShells,
   getConfig,
   getPlatformInfo,
+  updateConfig,
   type AppConfig,
+  type ConfigResponse,
   type PlatformInfo,
   type ShellInfo,
 } from "../lib/ipc";
@@ -83,10 +85,12 @@ interface ConfigState {
   resolvedTheme: "dark" | "light";
   loaded: boolean;
   bootstrap: () => Promise<void>;
+  applyConfigResponse: (res: ConfigResponse) => void;
+  saveConfig: (next: AppConfig) => Promise<ConfigResponse>;
   setResolvedTheme: (theme: "dark" | "light") => void;
 }
 
-export const useConfigStore = create<ConfigState>((set) => ({
+export const useConfigStore = create<ConfigState>((set, get) => ({
   config: DEFAULT_CONFIG,
   revision: "",
   warnings: [],
@@ -114,6 +118,21 @@ export const useConfigStore = create<ConfigState>((set) => ({
     } catch {
       set({ loaded: true });
     }
+  },
+
+  applyConfigResponse: (res) => {
+    set({
+      config: res.config,
+      revision: res.revision,
+      warnings: res.warnings,
+      resolvedTheme: resolveTheme(res.config.appearance.theme),
+    });
+  },
+
+  saveConfig: async (next) => {
+    const res = await updateConfig(next, get().revision || undefined);
+    get().applyConfigResponse(res);
+    return res;
   },
 
   setResolvedTheme: (resolvedTheme) => set({ resolvedTheme }),

@@ -1,11 +1,15 @@
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
+use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Emitter};
 
 use crate::error::{AppError, AppResult};
 
@@ -224,9 +228,17 @@ pub struct ConfigResponse {
     pub warnings: Vec<String>,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfigErrorPayload {
+    message: String,
+}
+
 pub struct ConfigManager {
     path: PathBuf,
-    state: Mutex<ConfigResponse>,
+    state: Arc<Mutex<ConfigResponse>>,
+    watcher: Mutex<Option<RecommendedWatcher>>,
+    watcher_stop: Arc<AtomicBool>,
 }
 
 impl ConfigManager {
@@ -239,8 +251,146 @@ impl ConfigManager {
         });
         Self {
             path,
-            state: Mutex::new(state),
+            state: Arc::new(Mutex::new(state)),
+            watcher: Mutex::new(None),
+            watcher_stop: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// Watches the parent directory of `config.toml` non-recursively so atomic
+    /// renames are detected cleanly. Debounces events by 200 ms and suppresses
+    /// self-triggered reloads using SHA-256 content hash comparison.
+    pub fn start_watcher(&self, app: AppHandle) {
+        let Some(parent) = self.path.parent().map(Path::to_path_buf) else {
+            return;
+        };
+        if !parent.exists() && fs::create_dir_all(&parent).is_err() {
+            return;
+        }
+        let target_name = self
+            .path
+            .file_name()
+            .map(|n| n.to_os_string())
+            .unwrap_or_default();
+        let target_path = self.path.clone();
+        let shared_state = Arc::clone(&self.state);
+        let stop = Arc::clone(&self.watcher_stop);
+        let dirty = Arc::new(AtomicBool::new(false));
+        let worker_running = Arc::new(AtomicBool::new(false));
+
+        let dirty_cb = Arc::clone(&dirty);
+        let running_cb = Arc::clone(&worker_running);
+        let watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let Ok(event) = res else {
+                return;
+            };
+            let touches_config = event
+                .paths
+                .iter()
+                .any(|p| p.file_name().map(|n| n == target_name).unwrap_or(false));
+            if !touches_config {
+                return;
+            }
+            dirty_cb.store(true, Ordering::Relaxed);
+            if running_cb
+                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+                .is_err()
+            {
+                return;
+            }
+
+            let target_path = target_path.clone();
+            let shared_state = Arc::clone(&shared_state);
+            let app = app.clone();
+            let stop = Arc::clone(&stop);
+            let dirty_w = Arc::clone(&dirty_cb);
+            let running_w = Arc::clone(&running_cb);
+            let _ = thread::Builder::new()
+                .name("termi-config-watch".to_string())
+                .spawn(move || {
+                    loop {
+                        thread::sleep(Duration::from_millis(200));
+                        dirty_w.store(false, Ordering::Relaxed);
+                        if stop.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        if target_path.exists() {
+                            match fs::read(&target_path) {
+                                Ok(bytes) if bytes.is_empty() => {
+                                    // Ignore transient empty file mid-save.
+                                }
+                                Ok(bytes) => {
+                                    let rev = hash_bytes(&bytes);
+                                    let unchanged = shared_state
+                                        .lock()
+                                        .map(|g| g.revision == rev)
+                                        .unwrap_or(false);
+                                    if !unchanged {
+                                        match load_from_path(&target_path) {
+                                            Ok(next) => {
+                                                if let Ok(mut g) = shared_state.lock() {
+                                                    *g = next.clone();
+                                                }
+                                                let _ = app.emit("config://updated", next);
+                                            }
+                                            Err(err) => {
+                                                let _ = app.emit(
+                                                    "config://error",
+                                                    ConfigErrorPayload {
+                                                        message: err.message,
+                                                    },
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                                Err(err) => {
+                                    let _ = app.emit(
+                                        "config://error",
+                                        ConfigErrorPayload {
+                                            message: err.to_string(),
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        if !dirty_w.load(Ordering::Relaxed) {
+                            break;
+                        }
+                    }
+                    running_w.store(false, Ordering::Release);
+                });
+        });
+
+        if let Ok(mut w) = watcher {
+            if w.watch(&parent, RecursiveMode::NonRecursive).is_ok() {
+                if let Ok(mut slot) = self.watcher.lock() {
+                    *slot = Some(w);
+                }
+            }
+        }
+    }
+
+    pub fn stop_watcher(&self) {
+        self.watcher_stop.store(true, Ordering::Relaxed);
+        if let Ok(mut slot) = self.watcher.lock() {
+            slot.take();
+        }
+    }
+
+    pub fn ensure_exists(&self) -> AppResult<()> {
+        if !self.path.exists() {
+            let defaults = toml::to_string_pretty(&AppConfig::default())
+                .map_err(|e| AppError::new("config_serialize_error", e.to_string()))?;
+            atomic_write(&self.path, defaults.as_bytes())?;
+            if let Ok(mut g) = self.state.lock() {
+                g.revision = hash_bytes(defaults.as_bytes());
+            }
+        }
+        Ok(())
     }
 
     pub fn path(&self) -> &Path {
@@ -456,7 +606,9 @@ typo_key = true
         let path = dir.join("config.toml");
         let mgr = ConfigManager {
             path: path.clone(),
-            state: Mutex::new(load_from_path(&path).unwrap()),
+            state: Arc::new(Mutex::new(load_from_path(&path).unwrap())),
+            watcher: Mutex::new(None),
+            watcher_stop: Arc::new(AtomicBool::new(false)),
         };
 
         let initial = mgr.get();

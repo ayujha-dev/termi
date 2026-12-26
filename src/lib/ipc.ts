@@ -290,3 +290,174 @@ export async function cdToDirectory(
   }
   return invoke<CdResult>("cd_to_directory", { ptyId, targetPath });
 }
+
+export type GitOperation =
+  | "none"
+  | "merge"
+  | "rebase"
+  | "cherry_pick"
+  | "revert"
+  | "bisect";
+
+export interface GitStatus {
+  repoRoot: string;
+  gitDir: string;
+  branch?: string;
+  detached: boolean;
+  remote?: string;
+  upstream?: string;
+  headSha?: string;
+  upstreamSha?: string;
+  ahead: number;
+  behind: number;
+  staged: number;
+  unstaged: number;
+  untracked: number;
+  conflicted: number;
+  conflictedFiles: string[];
+  operation: GitOperation;
+}
+
+export type GitDriftState =
+  | "in_sync"
+  | "upstream_moved"
+  | "ahead"
+  | "no_upstream"
+  | "skipped_cooldown"
+  | "auth_required"
+  | "error";
+
+export interface GitDriftResult {
+  state: GitDriftState;
+  localSha?: string;
+  remoteSha?: string;
+  remote?: string;
+  branch?: string;
+  checkedAtMs: number;
+  error?: string;
+}
+
+export interface GitActionResult {
+  ok: boolean;
+  action: string;
+  driftDetected: boolean;
+  authRequired: boolean;
+  message: string;
+  stderrTail?: string;
+  conflictedFiles: string[];
+}
+
+export interface GitStatusEvent {
+  paneId: string;
+  cwd: string;
+  status: GitStatus;
+}
+
+export interface GitDriftEvent {
+  paneId: string;
+  cwd: string;
+  drift: GitDriftResult;
+}
+
+export interface LauncherInfo {
+  id: string;
+  label: string;
+  executable: string;
+  args: string[];
+  available: boolean;
+  context: "always" | "git_repo" | "non_git";
+}
+
+export async function watchRepo(
+  paneId: string,
+  cwd: string | null
+): Promise<GitStatus | null> {
+  if (!isTauri()) return null;
+  return invoke<GitStatus | null>("watch_repo", { paneId, cwd });
+}
+
+export async function gitCheckRemoteDrift(
+  cwd: string,
+  force = false,
+  paneId?: string
+): Promise<GitDriftResult> {
+  if (!isTauri()) {
+    return {
+      state: "no_upstream",
+      checkedAtMs: Date.now(),
+    };
+  }
+  return invoke<GitDriftResult>("git_check_remote_drift", {
+    cwd,
+    force,
+    paneId,
+  });
+}
+
+export async function gitFetch(cwd: string): Promise<GitActionResult> {
+  return invoke<GitActionResult>("git_fetch", { cwd });
+}
+
+export async function gitPull(
+  cwd: string,
+  strategy?: "ff-only" | "rebase" | "merge"
+): Promise<GitActionResult> {
+  return invoke<GitActionResult>("git_pull", { cwd, strategy });
+}
+
+export async function gitPush(cwd: string): Promise<GitActionResult> {
+  return invoke<GitActionResult>("git_push", { cwd });
+}
+
+export async function openConflictsInEditor(
+  cwd: string,
+  editorId?: string
+): Promise<void> {
+  return invoke<void>("open_conflicts_in_editor", { cwd, editorId });
+}
+
+export async function detectLaunchers(): Promise<LauncherInfo[]> {
+  if (!isTauri()) return [];
+  return invoke<LauncherInfo[]>("detect_launchers");
+}
+
+export async function listenGitStatus(
+  handler: (event: GitStatusEvent) => void
+): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<GitStatusEvent>("git://status", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function listenGitDrift(
+  handler: (event: GitDriftEvent) => void
+): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<GitDriftEvent>("git://drift", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function openConfigInEditor(): Promise<void> {
+  if (!isTauri()) return;
+  return invoke<void>("open_config_in_editor");
+}
+
+export async function listenConfigUpdated(
+  handler: (event: ConfigResponse) => void
+): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<ConfigResponse>("config://updated", (event) => {
+    handler(event.payload);
+  });
+}
+
+export async function listenConfigError(
+  handler: (event: { message: string }) => void
+): Promise<UnlistenFn> {
+  if (!isTauri()) return () => {};
+  return listen<{ message: string }>("config://error", (event) => {
+    handler(event.payload);
+  });
+}

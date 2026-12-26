@@ -4,14 +4,22 @@ description: Calm, local-first, OS-adaptive desktop terminal chrome that recedes
 colors:
   chrome-dark: "rgba(18, 18, 22, 0.78)"
   chrome-dark-solid: "#121216"
+  overlay-dark: "rgba(18, 18, 22, 0.9)"
   canvas-dark: "rgb(14, 14, 17)"
   chrome-light: "rgba(245, 245, 247, 0.82)"
   chrome-light-solid: "#f5f5f7"
+  overlay-light: "rgba(246, 246, 248, 0.92)"
   canvas-light: "rgb(250, 250, 252)"
   text-dark: "rgba(244, 244, 246, 0.94)"
   text-muted-dark: "rgba(212, 212, 220, 0.68)"
   text-light: "rgba(24, 24, 27, 0.94)"
-  text-muted-light: "rgba(63, 63, 70, 0.72)"
+  text-muted-light: "rgba(63, 63, 70, 0.78)"
+  amber-text-dark: "rgba(245, 198, 112, 0.94)"
+  amber-bg-dark: "rgba(217, 155, 48, 0.12)"
+  amber-border-dark: "rgba(217, 155, 48, 0.28)"
+  amber-text-light: "rgba(133, 77, 10, 0.96)"
+  amber-bg-light: "rgba(217, 146, 28, 0.11)"
+  amber-border-light: "rgba(180, 116, 16, 0.28)"
   border-dark: "rgba(255, 255, 255, 0.08)"
   border-strong-dark: "rgba(255, 255, 255, 0.16)"
   border-light: "rgba(0, 0, 0, 0.08)"
@@ -119,7 +127,7 @@ Strictly neutral monochrome chrome with dark primary and light parity; semantic 
 - **Frost Solid** (`#f5f5f7`): Opaque light chrome and exit footer (`--termi-chrome-solid`).
 - **Paper Canvas** (`rgb(250, 250, 252)`): Light terminal pane base (`--termi-canvas-rgb`).
 - **Carbon Ink** (`rgba(24, 24, 27, 0.94)`): Primary light-mode chrome text (`--termi-text`).
-- **Graphite Muted** (`rgba(63, 63, 70, 0.72)`): Secondary light-mode text (`--termi-text-muted`).
+- **Graphite Muted** (`rgba(63, 63, 70, 0.78)`): Secondary light-mode text (`--termi-text-muted`).
 - **Hairline Ink** (`rgba(0, 0, 0, 0.08)`): Light-mode 1 px structural borders (`--termi-border`).
 - **Hairline Ink Strong** (`rgba(0, 0, 0, 0.18)`): Light-mode hover borders and focus outlines (`--termi-border-strong`).
 
@@ -152,7 +160,7 @@ Flat tonal layering reinforced by native translucency and 1 px hairlines — **n
 - **Layer 0:** OS vibrancy / Mica desktop bleed-through + translucent terminal canvas.
 - **Layer 1:** Active pane focus uses a subtle 1 px inner hairline (`inset 0 0 0 1px var(--termi-focus-ring)`) **only** when a tab is split into multiple panes.
 - **Layer 2:** Translucent `TopBar` (`blur(18px) saturate(140%)`) anchored by a single bottom 1 px hairline.
-- **Layer 3 (upcoming M2–M4):** Floating `DirectoryDropdown`, `HoverRail`, `GitPopover`, and `SettingsModal` overlays.
+- **Layer 3 (floating overlays):** `DirectoryDropdown`, `ShellSwitcher`, `GitPill` popover, and `HoverRail` use `--termi-overlay-bg`, `blur(20px) saturate(145%)`, `rounded-md`, and subtle `--termi-popover-shadow` (`0 10px 28px rgba(0,0,0,0.28)` dark / `0 10px 24px rgba(0,0,0,0.1)` light). Chrome bars and tabs remain completely shadow-free.
 
 ## Shapes
 - **Small controls & keycaps:** Gently curved edges (`4px` radius).
@@ -163,7 +171,7 @@ Flat tonal layering reinforced by native translucency and 1 px hairlines — **n
 ## Components
 - **TopBar:** 38 px OS-adaptive frameless bar with drag region, scrollable hidden-scrollbar tab strip, `+` new-tab button, CWD pill, and Windows caption controls.
 - **Tab Item:** `26px` height, `min 84px` / `max 184px`, `6px` radius. Active state uses `--termi-tab-active` fill + 1 px `--termi-tab-active-border` + subtle close affordance (`opacity 0.55 → 1`); inactive tabs highlight on hover and reveal close on hover. Supports middle-click (`onAuxClick`) close.
-- **CWD Pill:** `24px` height, `max 216px`, monospace truncated path preceded by a 12 px stroke-only folder icon (`opacity 0.65`), subtle hover border/fill shift.
+- **CWD Pill:** `24px` height, `max 232px`, monospace truncated path preceded by a 12 px stroke-only folder icon (`opacity 0.65`), subtle hover border/fill shift.
 - **Split Divider:** `1px` hairline (`--termi-border`), highlights to `--termi-divider-hover` while dragging, `9px` invisible hit target for comfortable trackpad/mouse grabbing.
 - **Exit Footer:** Opaque bottom strip (`--termi-chrome-solid`), top 1 px border, tabular exit code, inline bordered keycaps (`Enter`, `Esc`), quiet `Restart` / `Close` buttons.
 
