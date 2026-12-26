@@ -24,6 +24,7 @@ export function TopBar() {
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isMaximized, setIsMaximized] = useState(false);
+  const [copiedCwd, setCopiedCwd] = useState(false);
 
   const isMac = os === "macos";
   const isWindows = os === "windows";
@@ -65,7 +66,22 @@ export function TopBar() {
   const activeLeaf = activeTab
     ? findLeaf(activeTab.root, activeTab.activePaneId)
     : null;
-  const cwdLabel = formatShortCwd(activeLeaf?.cwd ?? "~");
+  const fullCwd = activeLeaf?.cwd ?? "~";
+  const cwdLabel = formatShortCwd(fullCwd);
+
+  useEffect(() => {
+    if (!copiedCwd) return;
+    const timer = window.setTimeout(() => setCopiedCwd(false), 1200);
+    return () => window.clearTimeout(timer);
+  }, [copiedCwd]);
+
+  const handleCopyCwd = () => {
+    if (!navigator.clipboard?.writeText) return;
+    void navigator.clipboard
+      .writeText(fullCwd)
+      .then(() => setCopiedCwd(true))
+      .catch(() => {});
+  };
 
   const handleToggleMaximize = () => {
     void getCurrentWindow()
@@ -88,13 +104,53 @@ export function TopBar() {
   const cwdPill = (
     <button
       type="button"
-      title={activeLeaf?.cwd ?? "~"}
-      className="termi-no-drag flex h-6 max-w-[200px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--termi-border)] bg-[var(--termi-pill-bg)] px-2.5 text-[11.5px] text-[var(--termi-text)] transition-colors duration-150 hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
+      onClick={handleCopyCwd}
+      aria-label={
+        copiedCwd
+          ? `Copied directory path: ${fullCwd}`
+          : `Current directory: ${fullCwd}. Click to copy path`
+      }
+      title={copiedCwd ? "Copied path" : `${fullCwd} (click to copy)`}
+      className="termi-no-drag flex h-6 max-w-[216px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--termi-border)] bg-[var(--termi-pill-bg)] px-2 text-[11.5px] tracking-[-0.01em] text-[var(--termi-text)] transition-colors duration-150 hover:border-[var(--termi-border-strong)] hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
       style={{
         fontFamily: `"${fontFamily}", ui-monospace, SFMono-Regular, Menlo, monospace`,
       }}
     >
-      <span className="truncate">{cwdLabel}</span>
+      {copiedCwd ? (
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden="true"
+          className="shrink-0 opacity-85"
+        >
+          <path
+            d="M3.25 8.5L6.5 11.75L12.75 4.75"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : (
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 16 16"
+          fill="none"
+          aria-hidden="true"
+          className="shrink-0 opacity-65"
+        >
+          <path
+            d="M2.25 4.25C2.25 3.69772 2.69772 3.25 3.25 3.25H6.2L7.5 4.75H12.75C13.3023 4.75 13.75 5.19772 13.75 5.75V11.75C13.75 12.3023 13.3023 12.75 12.75 12.75H3.25C2.69772 12.75 2.25 12.3023 2.25 11.75V4.25Z"
+            stroke="currentColor"
+            strokeWidth="1.25"
+            strokeLinejoin="round"
+          />
+        </svg>
+      )}
+      <span className="truncate">{copiedCwd ? "Copied" : cwdLabel}</span>
     </button>
   );
 
@@ -102,7 +158,7 @@ export function TopBar() {
     <button
       type="button"
       aria-label="New tab"
-      title="New tab (Shift-click options in Milestone 2)"
+      title="New tab (Shift-click to inherit directory)"
       onClick={(e) => {
         const cwd = e.shiftKey ? activeLeaf?.cwd : undefined;
         createTab({ cwd });
@@ -131,6 +187,8 @@ export function TopBar() {
         backgroundColor: solidSurface
           ? "var(--termi-chrome-solid)"
           : "var(--termi-chrome-bg)",
+        backdropFilter: solidSurface ? "none" : "blur(18px) saturate(140%)",
+        WebkitBackdropFilter: solidSurface ? "none" : "blur(18px) saturate(140%)",
         paddingLeft: isMac ? (isFullscreen ? 12 : 78) : 10,
         paddingRight: isWindows ? 0 : 10,
       }}
@@ -142,65 +200,92 @@ export function TopBar() {
       <nav
         aria-label="Terminal tabs"
         data-tauri-drag-region
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        className="termi-no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
       >
-        {tabs.map((tab, index) => {
-          const isActive = tab.id === activeTabId;
-          const leaf = findLeaf(tab.root, tab.activePaneId);
-          const label = leaf?.title || `Shell ${index + 1}`;
-          return (
-            <div
-              key={tab.id}
-              role="tab"
-              aria-selected={isActive}
-              tabIndex={0}
-              onClick={() => setActiveTab(tab.id)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  setActiveTab(tab.id);
-                }
-              }}
-              className="termi-no-drag group flex h-[26px] max-w-[180px] min-w-[84px] shrink-0 cursor-default items-center gap-1.5 rounded-md px-2.5 transition-colors duration-150 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
-              style={{
-                backgroundColor: isActive
-                  ? "var(--termi-tab-active)"
-                  : "transparent",
-                color: isActive
-                  ? "var(--termi-text)"
-                  : "var(--termi-text-muted)",
-              }}
-            >
-              <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
-                {label}
-              </span>
-              <button
-                type="button"
-                aria-label={`Close ${label}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeTab(tab.id);
+        <div role="tablist" aria-label="Terminal tabs" className="flex min-w-0 items-center gap-1">
+          {tabs.map((tab, index) => {
+            const isActive = tab.id === activeTabId;
+            const leaf = findLeaf(tab.root, tab.activePaneId);
+            const label = leaf?.title || `Shell ${index + 1}`;
+            return (
+              <div
+                key={tab.id}
+                role="tab"
+                aria-selected={isActive}
+                tabIndex={isActive ? 0 : -1}
+                onClick={() => setActiveTab(tab.id)}
+                onAuxClick={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    closeTab(tab.id);
+                  }
                 }}
-                className="flex h-4 w-4 shrink-0 items-center justify-center rounded opacity-0 transition-opacity duration-150 hover:bg-[var(--termi-pill-hover)] group-hover:opacity-75 focus-visible:opacity-100"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setActiveTab(tab.id);
+                  } else if (e.key === "ArrowRight") {
+                    e.preventDefault();
+                    const next = tabs[(index + 1) % tabs.length];
+                    setActiveTab(next.id);
+                  } else if (e.key === "ArrowLeft") {
+                    e.preventDefault();
+                    const prev = tabs[(index - 1 + tabs.length) % tabs.length];
+                    setActiveTab(prev.id);
+                  } else if (e.key === "Home") {
+                    e.preventDefault();
+                    setActiveTab(tabs[0].id);
+                  } else if (e.key === "End") {
+                    e.preventDefault();
+                    setActiveTab(tabs[tabs.length - 1].id);
+                  }
+                }}
+                className="termi-no-drag group flex h-[26px] max-w-[184px] min-w-[84px] shrink-0 cursor-default items-center gap-1.5 rounded-md border px-2.5 transition-colors duration-150 hover:bg-[var(--termi-tab-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
+                style={{
+                  backgroundColor: isActive
+                    ? "var(--termi-tab-active)"
+                    : "transparent",
+                  borderColor: isActive
+                    ? "var(--termi-tab-active-border)"
+                    : "transparent",
+                  color: isActive
+                    ? "var(--termi-text)"
+                    : "var(--termi-text-muted)",
+                }}
               >
-                <svg
-                  width="9"
-                  height="9"
-                  viewBox="0 0 12 12"
-                  fill="none"
-                  aria-hidden="true"
+                <span className="min-w-0 flex-1 truncate text-[12px] font-medium tracking-[-0.01em]">
+                  {label}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Close ${label}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    closeTab(tab.id);
+                  }}
+                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded transition-opacity duration-150 hover:bg-[var(--termi-pill-hover)] focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)] ${
+                    isActive ? "opacity-55 hover:opacity-100" : "opacity-0 group-hover:opacity-75"
+                  }`}
                 >
-                  <path
-                    d="M3 3L9 9M9 3L3 9"
-                    stroke="currentColor"
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-            </div>
-          );
-        })}
+                  <svg
+                    width="9"
+                    height="9"
+                    viewBox="0 0 12 12"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M3 3L9 9M9 3L3 9"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                    />
+                  </svg>
+                </button>
+              </div>
+            );
+          })}
+        </div>
 
         {newTabButton}
       </nav>
@@ -215,7 +300,7 @@ export function TopBar() {
             type="button"
             aria-label="Minimize"
             onClick={handleMinimize}
-            className="flex h-full flex-1 items-center justify-center text-[var(--termi-text-muted)] transition-colors hover:bg-[var(--termi-tab-hover)] hover:text-[var(--termi-text)]"
+            className="flex h-full flex-1 items-center justify-center text-[var(--termi-text-muted)] transition-colors hover:bg-[var(--termi-tab-hover)] hover:text-[var(--termi-text)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
               <path d="M1 5H9" stroke="currentColor" strokeWidth="1" />
@@ -225,12 +310,12 @@ export function TopBar() {
             type="button"
             aria-label={isMaximized ? "Restore" : "Maximize"}
             onClick={handleToggleMaximize}
-            className="flex h-full flex-1 items-center justify-center text-[var(--termi-text-muted)] transition-colors hover:bg-[var(--termi-tab-hover)] hover:text-[var(--termi-text)]"
+            className="flex h-full flex-1 items-center justify-center text-[var(--termi-text-muted)] transition-colors hover:bg-[var(--termi-tab-hover)] hover:text-[var(--termi-text)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
           >
             {isMaximized ? (
               <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
-                <rect x="2.5" y="1" width="6.5" height="6.5" stroke="currentColor" strokeWidth="1" />
-                <rect x="1" y="2.5" width="6.5" height="6.5" fill="var(--termi-chrome-solid)" stroke="currentColor" strokeWidth="1" />
+                <path d="M2.5 2.5V1H9V7.5H7.5" stroke="currentColor" strokeWidth="1" />
+                <rect x="1" y="2.5" width="6.5" height="6.5" stroke="currentColor" strokeWidth="1" />
               </svg>
             ) : (
               <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
@@ -242,7 +327,7 @@ export function TopBar() {
             type="button"
             aria-label="Close"
             onClick={handleClose}
-            className="flex h-full flex-1 items-center justify-center text-[var(--termi-text-muted)] transition-colors hover:bg-[#c42b1c] hover:text-white"
+            className="flex h-full flex-1 items-center justify-center text-[var(--termi-text-muted)] transition-colors hover:bg-[#c42b1c] hover:text-white focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
           >
             <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
               <path d="M1.5 1.5L8.5 8.5M8.5 1.5L1.5 8.5" stroke="currentColor" strokeWidth="1" />

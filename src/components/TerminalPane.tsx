@@ -15,6 +15,7 @@ interface TerminalPaneProps {
   pane: LeafPane;
   isTabActive: boolean;
   isPaneFocused: boolean;
+  showFocusRing?: boolean;
 }
 
 function buildXtermTheme(theme: "dark" | "light") {
@@ -55,6 +56,7 @@ export function TerminalPane({
   pane,
   isTabActive,
   isPaneFocused,
+  showFocusRing = false,
 }: TerminalPaneProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const terminalRef = useRef<Terminal | null>(null);
@@ -308,6 +310,7 @@ export function TerminalPane({
   useEffect(() => {
     if (!pane.exited || !isTabActive || !isPaneFocused) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLButtonElement) return;
       if (e.key === "Enter") {
         e.preventDefault();
         restartPane(tabId, pane.paneId);
@@ -330,30 +333,45 @@ export function TerminalPane({
         backgroundColor: solidSurface
           ? "rgb(var(--termi-canvas-rgb))"
           : `rgba(var(--termi-canvas-rgb), ${appearance.opacity})`,
-        boxShadow: isPaneFocused
-          ? "inset 0 0 0 1px rgba(255,255,255,0.06)"
-          : "none",
+        boxShadow:
+          showFocusRing && isPaneFocused
+            ? "inset 0 0 0 1px var(--termi-focus-ring)"
+            : "none",
       }}
     >
       <div ref={hostRef} className="termi-xterm-host h-full w-full" />
 
       {pane.exited && (
-        <div className="pointer-events-auto absolute inset-x-0 bottom-0 flex items-center justify-between border-t border-[var(--termi-border)] bg-[var(--termi-chrome-solid)] px-3 py-1.5 text-[11.5px] text-[var(--termi-text-muted)]">
-          <span className="tabular-nums">
-            Process exited (code {pane.exitCode ?? "?"}). Enter to restart · Esc to close
+        <div
+          role="status"
+          className="pointer-events-auto absolute inset-x-0 bottom-0 flex items-center justify-between border-t border-[var(--termi-border)] bg-[var(--termi-chrome-solid)] px-3 py-1.5 text-[11.5px] text-[var(--termi-text-muted)]"
+        >
+          <span className="flex items-center gap-1.5 tabular-nums">
+            <span>Process exited (code {pane.exitCode ?? "?"}).</span>
+            <kbd className="rounded border border-[var(--termi-border)] bg-[var(--termi-kbd-bg)] px-1.5 py-px font-mono text-[10.5px] text-[var(--termi-text)]">
+              Enter
+            </kbd>
+            <span>to restart</span>
+            <span aria-hidden="true" className="opacity-40">
+              ·
+            </span>
+            <kbd className="rounded border border-[var(--termi-border)] bg-[var(--termi-kbd-bg)] px-1.5 py-px font-mono text-[10.5px] text-[var(--termi-text)]">
+              Esc
+            </kbd>
+            <span>to close</span>
           </span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => restartPane(tabId, pane.paneId)}
-              className="rounded px-2 py-0.5 text-[var(--termi-text)] transition-colors hover:bg-[var(--termi-pill-hover)]"
+              className="rounded px-2 py-0.5 text-[var(--termi-text)] transition-colors hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
             >
               Restart
             </button>
             <button
               type="button"
               onClick={() => closePane(tabId, pane.paneId)}
-              className="rounded px-2 py-0.5 transition-colors hover:bg-[var(--termi-pill-hover)] hover:text-[var(--termi-text)]"
+              className="rounded px-2 py-0.5 transition-colors hover:bg-[var(--termi-pill-hover)] hover:text-[var(--termi-text)] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[var(--termi-border-strong)]"
             >
               Close
             </button>

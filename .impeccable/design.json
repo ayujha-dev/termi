@@ -1,0 +1,419 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-26T20:56:00.000Z",
+  "title": "Design System: termi",
+  "extensions": {
+    "colorMeta": {
+      "chrome-dark": {
+        "role": "neutral",
+        "displayName": "Obsidian Glass",
+        "canonical": "rgba(18, 18, 22, 0.78)",
+        "tonalRamp": [
+          "#0c0c0f",
+          "#121216",
+          "#1d1d23",
+          "#2b2b34",
+          "#474754",
+          "#727282",
+          "#aeaeba",
+          "#e6e6eb"
+        ]
+      },
+      "chrome-dark-solid": {
+        "role": "neutral",
+        "displayName": "Obsidian Solid",
+        "canonical": "#121216",
+        "tonalRamp": [
+          "#0a0a0d",
+          "#121216",
+          "#1e1e24",
+          "#2c2c35",
+          "#484856",
+          "#737384",
+          "#afafbc",
+          "#e8e8ed"
+        ]
+      },
+      "canvas-dark": {
+        "role": "neutral",
+        "displayName": "Void Canvas",
+        "canonical": "rgb(14, 14, 17)",
+        "tonalRamp": [
+          "#08080a",
+          "#0e0e11",
+          "#1a1a1f",
+          "#272730",
+          "#42424f",
+          "#6c6c7c",
+          "#a9a9b5",
+          "#e5e5ea"
+        ]
+      },
+      "chrome-light": {
+        "role": "neutral",
+        "displayName": "Frost Glass",
+        "canonical": "rgba(245, 245, 247, 0.82)",
+        "tonalRamp": [
+          "#1f1f24",
+          "#3d3d46",
+          "#5e5e69",
+          "#83838f",
+          "#a9a9b3",
+          "#cbcbd3",
+          "#e6e6eb",
+          "#f5f5f7"
+        ]
+      },
+      "chrome-light-solid": {
+        "role": "neutral",
+        "displayName": "Frost Solid",
+        "canonical": "#f5f5f7",
+        "tonalRamp": [
+          "#1f1f24",
+          "#3d3d46",
+          "#5e5e69",
+          "#83838f",
+          "#a9a9b3",
+          "#cbcbd3",
+          "#e6e6eb",
+          "#f5f5f7"
+        ]
+      },
+      "canvas-light": {
+        "role": "neutral",
+        "displayName": "Paper Canvas",
+        "canonical": "rgb(250, 250, 252)",
+        "tonalRamp": [
+          "#18181b",
+          "#38383f",
+          "#5b5b65",
+          "#81818d",
+          "#a8a8b2",
+          "#cbcBD3",
+          "#e8e8ee",
+          "#fafafc"
+        ]
+      },
+      "text-dark": {
+        "role": "neutral",
+        "displayName": "Crisp Chalk",
+        "canonical": "rgba(244, 244, 246, 0.94)",
+        "tonalRamp": [
+          "#202024",
+          "#3b3b42",
+          "#5c5c66",
+          "#81818c",
+          "#a8a8b3",
+          "#cacad3",
+          "#e4e4e9",
+          "#f4f4f6"
+        ]
+      },
+      "text-muted-dark": {
+        "role": "neutral",
+        "displayName": "Muted Pewter",
+        "canonical": "rgba(212, 212, 220, 0.68)",
+        "tonalRamp": [
+          "#1d1d22",
+          "#35353e",
+          "#52525e",
+          "#747482",
+          "#9898a6",
+          "#babac6",
+          "#d4d4dc",
+          "#eeeef2"
+        ]
+      },
+      "text-light": {
+        "role": "neutral",
+        "displayName": "Carbon Ink",
+        "canonical": "rgba(24, 24, 27, 0.94)",
+        "tonalRamp": [
+          "#18181b",
+          "#2a2a30",
+          "#42424a",
+          "#60606b",
+          "#82828e",
+          "#a6a6b0",
+          "#cbcBD3",
+          "#ededf1"
+        ]
+      },
+      "text-muted-light": {
+        "role": "neutral",
+        "displayName": "Graphite Muted",
+        "canonical": "rgba(63, 63, 70, 0.72)",
+        "tonalRamp": [
+          "#1b1b1f",
+          "#2e2e34",
+          "#3f3f46",
+          "#5e5e67",
+          "#80808a",
+          "#a5a5ae",
+          "#cacad1",
+          "#ececf0"
+        ]
+      },
+      "border-dark": {
+        "role": "neutral",
+        "displayName": "Hairline Light",
+        "canonical": "rgba(255, 255, 255, 0.08)",
+        "tonalRamp": [
+          "#18181b",
+          "#2b2b31",
+          "#404048",
+          "#5c5c66",
+          "#7e7e8a",
+          "#a3a3ad",
+          "#cbcbd3",
+          "#f0f0f4"
+        ]
+      },
+      "border-strong-dark": {
+        "role": "neutral",
+        "displayName": "Hairline Strong",
+        "canonical": "rgba(255, 255, 255, 0.16)",
+        "tonalRamp": [
+          "#18181b",
+          "#2b2b31",
+          "#404048",
+          "#5c5c66",
+          "#7e7e8a",
+          "#a3a3ad",
+          "#cbcbd3",
+          "#f0f0f4"
+        ]
+      },
+      "border-light": {
+        "role": "neutral",
+        "displayName": "Hairline Ink",
+        "canonical": "rgba(0, 0, 0, 0.08)",
+        "tonalRamp": [
+          "#18181b",
+          "#2b2b31",
+          "#404048",
+          "#5c5c66",
+          "#7e7e8a",
+          "#a3a3ad",
+          "#cbcbd3",
+          "#f0f0f4"
+        ]
+      },
+      "border-strong-light": {
+        "role": "neutral",
+        "displayName": "Hairline Ink Strong",
+        "canonical": "rgba(0, 0, 0, 0.18)",
+        "tonalRamp": [
+          "#18181b",
+          "#2b2b31",
+          "#404048",
+          "#5c5c66",
+          "#7e7e8a",
+          "#a3a3ad",
+          "#cbcbd3",
+          "#f0f0f4"
+        ]
+      },
+      "surface-tab-active-dark": {
+        "role": "neutral",
+        "displayName": "Active Tab Veil (Dark)",
+        "canonical": "rgba(255, 255, 255, 0.1)",
+        "tonalRamp": [
+          "#1a1a1f",
+          "#27272e",
+          "#383842",
+          "#51515d",
+          "#727280",
+          "#9898a6",
+          "#c4c4cf",
+          "#ededf2"
+        ]
+      },
+      "surface-tab-active-light": {
+        "role": "neutral",
+        "displayName": "Active Tab Veil (Light)",
+        "canonical": "rgba(0, 0, 0, 0.075)",
+        "tonalRamp": [
+          "#1d1d22",
+          "#34343c",
+          "#51515c",
+          "#747480",
+          "#9999a4",
+          "#bcbcc6",
+          "#dcdce2",
+          "#f2f2f5"
+        ]
+      },
+      "surface-pill-dark": {
+        "role": "neutral",
+        "displayName": "Pill Surface (Dark)",
+        "canonical": "rgba(255, 255, 255, 0.06)",
+        "tonalRamp": [
+          "#17171b",
+          "#24242b",
+          "#34343e",
+          "#4e4e59",
+          "#6f6f7d",
+          "#9595a3",
+          "#c2c2cd",
+          "#ededf2"
+        ]
+      },
+      "surface-pill-light": {
+        "role": "neutral",
+        "displayName": "Pill Surface (Light)",
+        "canonical": "rgba(0, 0, 0, 0.05)",
+        "tonalRamp": [
+          "#1d1d22",
+          "#34343c",
+          "#51515c",
+          "#747480",
+          "#9999a4",
+          "#bcbcc6",
+          "#dcdce2",
+          "#f2f2f5"
+        ]
+      },
+      "window-close-hover": {
+        "role": "neutral",
+        "displayName": "Windows Close Crimson",
+        "canonical": "#c42b1c",
+        "tonalRamp": [
+          "#450f0a",
+          "#6b1810",
+          "#942116",
+          "#c42b1c",
+          "#d94f40",
+          "#e67b6f",
+          "#f2ada5",
+          "#fce4e1"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "chrome-tab": {
+        "displayName": "Chrome Tab",
+        "purpose": "Tab labels inside the 38 px OS-adaptive titlebar."
+      },
+      "cwd-pill": {
+        "displayName": "CWD Pill",
+        "purpose": "Truncated monospace current directory breadcrumb."
+      },
+      "terminal-body": {
+        "displayName": "Terminal Body",
+        "purpose": "Live xterm.js grid (user-configurable)."
+      },
+      "exit-footer": {
+        "displayName": "Exit Footer",
+        "purpose": "Process exit notice strip with tabular exit code."
+      },
+      "keycap": {
+        "displayName": "Keycap",
+        "purpose": "Inline keyboard hint chip inside footers and popovers."
+      }
+    },
+    "shadows": [
+      {
+        "name": "pane-focus-hairline",
+        "value": "inset 0 0 0 1px var(--termi-focus-ring)",
+        "purpose": "Quiet inner ring on active split pane only."
+      }
+    ],
+    "motion": [
+      {
+        "name": "chrome-transition",
+        "value": "150ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Subtle hover/focus color and opacity shifts on chrome controls."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "min-window",
+        "value": "640px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "TopBar",
+      "kind": "nav",
+      "refersTo": "topbar",
+      "description": "38 px frameless OS-adaptive titlebar with drag region, tabs, and CWD pill.",
+      "html": "<header class=\"ds-topbar\"><div class=\"ds-tab ds-tab-active\"><span>zsh</span><span class=\"ds-close\">×</span></div><button class=\"ds-cwd-pill\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 16 16\" fill=\"none\"><path d=\"M2.25 4.25C2.25 3.69772 2.69772 3.25 3.25 3.25H6.2L7.5 4.75H12.75C13.3023 4.75 13.75 5.19772 13.75 5.75V11.75C13.75 12.3023 13.3023 12.75 12.75 12.75H3.25C2.69772 12.75 2.25 12.3023 2.25 11.75V4.25Z\" stroke=\"currentColor\" stroke-width=\"1.25\" stroke-linejoin=\"round\"/></svg><span>…/Projects/termi</span></button></header>",
+      "css": ".ds-topbar { display: flex; align-items: center; justify-content: space-between; height: 38px; padding: 0 10px 0 78px; background: var(--termi-chrome-bg, rgba(18,18,22,0.78)); border-bottom: 1px solid var(--termi-border, rgba(255,255,255,0.08)); backdrop-filter: blur(18px) saturate(140%); font-family: system-ui, -apple-system, sans-serif; font-size: 12px; color: var(--termi-text, rgba(244,244,246,0.94)); }"
+    },
+    {
+      "name": "Tab Item (Active)",
+      "kind": "nav",
+      "refersTo": "tab-active",
+      "description": "Active tab pill with subtle border and close affordance.",
+      "html": "<div class=\"ds-tab ds-tab-active\"><span>zsh</span><button class=\"ds-tab-close\" aria-label=\"Close\"><svg width=\"9\" height=\"9\" viewBox=\"0 0 12 12\" fill=\"none\"><path d=\"M3 3L9 9M9 3L3 9\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/></svg></button></div>",
+      "css": ".ds-tab { display: inline-flex; align-items: center; gap: 6px; height: 26px; min-width: 84px; max-width: 184px; padding: 0 10px; border-radius: 6px; border: 1px solid transparent; font-size: 12px; font-weight: 500; letter-spacing: -0.01em; color: var(--termi-text-muted, rgba(212,212,220,0.68)); transition: background-color 150ms ease, color 150ms ease; } .ds-tab:hover { background: var(--termi-tab-hover, rgba(255,255,255,0.055)); } .ds-tab-active { background: var(--termi-tab-active, rgba(255,255,255,0.1)); border-color: var(--termi-tab-active-border, rgba(255,255,255,0.1)); color: var(--termi-text, rgba(244,244,246,0.94)); } .ds-tab-close { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border: none; border-radius: 4px; background: transparent; color: inherit; opacity: 0.55; cursor: pointer; } .ds-tab-close:hover { opacity: 1; background: var(--termi-pill-hover, rgba(255,255,255,0.11)); }"
+    },
+    {
+      "name": "CWD Pill",
+      "kind": "chip",
+      "refersTo": "cwd-pill",
+      "description": "Clickable current working directory pill sitting right on macOS, left on Windows.",
+      "html": "<button class=\"ds-cwd-pill\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 16 16\" fill=\"none\"><path d=\"M2.25 4.25C2.25 3.69772 2.69772 3.25 3.25 3.25H6.2L7.5 4.75H12.75C13.3023 4.75 13.75 5.19772 13.75 5.75V11.75C13.75 12.3023 13.3023 12.75 12.75 12.75H3.25C2.69772 12.75 2.25 12.3023 2.25 11.75V4.25Z\" stroke=\"currentColor\" stroke-width=\"1.25\" stroke-linejoin=\"round\"/></svg><span>…/Projects/termi</span></button>",
+      "css": ".ds-cwd-pill { display: inline-flex; align-items: center; gap: 6px; height: 24px; max-width: 216px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--termi-border, rgba(255,255,255,0.08)); background: var(--termi-pill-bg, rgba(255,255,255,0.06)); color: var(--termi-text, rgba(244,244,246,0.94)); font-family: \"JetBrains Mono\", ui-monospace, monospace; font-size: 11.5px; letter-spacing: -0.01em; cursor: pointer; transition: background-color 150ms ease, border-color 150ms ease; } .ds-cwd-pill:hover { background: var(--termi-pill-hover, rgba(255,255,255,0.11)); border-color: var(--termi-border-strong, rgba(255,255,255,0.16)); } .ds-cwd-pill:focus-visible { outline: 1px solid var(--termi-border-strong, rgba(255,255,255,0.16)); }"
+    },
+    {
+      "name": "Keycap",
+      "kind": "chip",
+      "refersTo": "keycap",
+      "description": "Compact inline keyboard shortcut indicator.",
+      "html": "<kbd class=\"ds-keycap\">Enter</kbd>",
+      "css": ".ds-keycap { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--termi-border, rgba(255,255,255,0.08)); background: var(--termi-kbd-bg, rgba(255,255,255,0.08)); color: var(--termi-text, rgba(244,244,246,0.94)); font-family: \"JetBrains Mono\", ui-monospace, monospace; font-size: 10.5px; }"
+    },
+    {
+      "name": "Split Divider",
+      "kind": "custom",
+      "description": "1 px hairline splitter with an invisible 9 px grab zone.",
+      "html": "<div class=\"ds-divider\"><div class=\"ds-divider-hit\"></div></div>",
+      "css": ".ds-divider { position: relative; width: 1px; height: 48px; background: var(--termi-border, rgba(255,255,255,0.08)); cursor: col-resize; } .ds-divider:hover { background: var(--termi-divider-hover, rgba(255,255,255,0.28)); } .ds-divider-hit { position: absolute; inset: 0 -4px; width: 9px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Glass Cockpit",
+    "overview": "termi is a calm, ultra-quiet desktop instrument whose chrome recedes behind live terminal output. Rather than competing with code, syntax highlighting, or TUI layouts, the surrounding interface relies on translucent obsidian and frost surfaces, single-pixel hairlines, and OS-native window geometry (macOS Overlay traffic lights, Windows frameless caption controls).\n\nDark mode is primary with full light-theme parity; both themes stay strictly monochrome in chrome so semantic terminal colors, subtle active-pane cues, and future muted-amber Git drift pills read effortlessly without neon, glow, or visual fatigue.",
+    "keyCharacteristics": [
+      "Translucent dark/light glass chrome (blur(18px) saturate(140%)) with crisp solid opaque fallback when vibrancy = false or opacity = 1.0.",
+      "Strict 1 px hairline separation everywhere; zero drop shadows or glowing focus halos.",
+      "OS-adaptive 38 px titlebar geometry respecting native window controls.",
+      "Tight, optical typography pairing platform UI sans with user-configured monospace (JetBrains Mono default).",
+      "Full keyboard ergonomics and prefers-reduced-motion compliance."
+    ],
+    "rules": [
+      {
+        "name": "The Monochrome Chrome Rule",
+        "body": "Never introduce decorative neon, gradient text, or purple/cyan chrome accents; keep UI surfaces neutral so terminal ANSI output and rare muted-amber drift cues carry the signal.",
+        "section": "colors"
+      },
+      {
+        "name": "The Solid Fallback Rule",
+        "body": "When vibrancy is disabled or opacity >= 0.999, disable backdrop-filter and render --termi-chrome-solid / opaque canvas cleanly.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do keep TopBar at 38px with CWD pill right on macOS (78px traffic-light inset, 12px fullscreen) and left on Windows (138px caption controls).",
+      "Do pair 1px rendered hairlines with generous invisible hit targets (e.g., 9px on split dividers).",
+      "Do use semantic CSS variables (--termi-*) so every component works identically in dark and light modes.",
+      "Do hide background tabs with CSS invisible pointer-events-none absolute inset-0 to preserve FitAddon measurements.",
+      "Do use stroke-only SVGs at consistent 1–1.4px weights and tabular-nums for counts/exit codes."
+    ],
+    "donts": [
+      "Don't add neon colors, glowing focus halos, gradient text, or filled decorative icons.",
+      "Don't hardcode white/black rgba overlays inside components (use var(--termi-focus-ring) instead).",
+      "Don't show a native scrollbar inside the 38 px tab strip.",
+      "Don't show pane focus rings on single-pane tabs.",
+      "Don't let floating overlays (HoverRail, popovers, drawers) trigger ResizeObserver or reflow the terminal grid."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "3bb939138c361acab77c99279afb698573159b5bcbedf606e529ec7879e25983"
+  }
+}
