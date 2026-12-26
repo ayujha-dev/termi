@@ -1,0 +1,113 @@
+import { useEffect } from "react";
+import { listenPtyExit } from "./lib/ipc";
+import { matchShortcut } from "./lib/shortcuts";
+import { useConfigStore } from "./stores/configStore";
+import { useTabsStore } from "./stores/tabsStore";
+import { TopBar } from "./components/TopBar";
+import { SplitPaneView } from "./components/SplitPaneView";
+
+export default function App() {
+  const bootstrap = useConfigStore((s) => s.bootstrap);
+  const os = useConfigStore((s) => s.platform.os);
+  const themeMode = useConfigStore((s) => s.config.appearance.theme);
+  const resolvedTheme = useConfigStore((s) => s.resolvedTheme);
+  const setResolvedTheme = useConfigStore((s) => s.setResolvedTheme);
+
+  const tabs = useTabsStore((s) => s.tabs);
+  const activeTabId = useTabsStore((s) => s.activeTabId);
+  const createTab = useTabsStore((s) => s.createTab);
+  const closePane = useTabsStore((s) => s.closePane);
+  const splitActivePane = useTabsStore((s) => s.splitActivePane);
+  const cycleTab = useTabsStore((s) => s.cycleTab);
+  const selectTabIndex = useTabsStore((s) => s.selectTabIndex);
+  const markPtyExited = useTabsStore((s) => s.markPtyExited);
+
+  useEffect(() => {
+    void bootstrap();
+  }, [bootstrap]);
+
+  // Sync data-theme attribute and react to system theme changes.
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+  }, [resolvedTheme]);
+
+  useEffect(() => {
+    if (themeMode !== "system" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const sync = () => setResolvedTheme(mq.matches ? "light" : "dark");
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, [themeMode, setResolvedTheme]);
+
+  // Subscribe to PTY exit events.
+  useEffect(() => {
+    const unlistenPromise = listenPtyExit(({ ptyId, exitCode }) => {
+      markPtyExited(ptyId, exitCode);
+    });
+    return () => {
+      void unlistenPromise.then((fn) => fn());
+    };
+  }, [markPtyExited]);
+
+  // OS-adaptive global shortcuts.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = matchShortcut(event, os);
+      if (!action) return;
+      event.preventDefault();
+
+      if (action === "new-tab") {
+        createTab();
+      } else if (action === "close-pane") {
+        const current = useTabsStore.getState();
+        const active = current.tabs.find((t) => t.id === current.activeTabId);
+        if (active) closePane(active.id, active.activePaneId);
+      } else if (action === "split-vertical") {
+        splitActivePane("vertical");
+      } else if (action === "split-horizontal") {
+        splitActivePane("horizontal");
+      } else if (action === "next-tab") {
+        cycleTab(1);
+      } else if (action === "prev-tab") {
+        cycleTab(-1);
+      } else if (action.type === "select-tab") {
+        selectTabIndex(action.index);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [os, createTab, closePane, splitActivePane, cycleTab, selectTabIndex]);
+
+  return (
+    <div className="flex h-full w-full flex-col overflow-hidden">
+      <TopBar />
+
+      {/* Background tabs stay mounted via CSS visibility layering (never display: none). */}
+      <main className="relative min-h-0 flex-1 overflow-hidden">
+        {tabs.map((tab) => {
+          const isActive = tab.id === activeTabId;
+          return (
+            <div
+              key={tab.id}
+              data-active={isActive}
+              className={
+                isActive
+                  ? "absolute inset-0 z-10"
+                  : "pointer-events-none invisible absolute inset-0 z-0"
+              }
+            >
+              <SplitPaneView
+                tabId={tab.id}
+                node={tab.root}
+                activePaneId={tab.activePaneId}
+                isTabActive={isActive}
+              />
+            </div>
+          );
+        })}
+      </main>
+    </div>
+  );
+}
