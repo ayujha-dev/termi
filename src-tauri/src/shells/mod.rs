@@ -98,12 +98,13 @@ pub struct CdResult {
 /// Returns augmented PATH directories so macOS GUI apps launched from Finder/Dock
 /// still discover Homebrew, cargo, and local user binaries.
 pub fn augmented_path() -> std::ffi::OsString {
-    let mut paths: Vec<PathBuf> = std::env::var_os("PATH")
+    let paths: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|p| std::env::split_paths(&p).collect())
         .unwrap_or_default();
 
     #[cfg(unix)]
-    {
+    let paths = {
+        let mut paths = paths;
         let mut extras = vec![
             PathBuf::from("/opt/homebrew/bin"),
             PathBuf::from("/usr/local/bin"),
@@ -117,7 +118,8 @@ pub fn augmented_path() -> std::ffi::OsString {
                 paths.push(extra);
             }
         }
-    }
+        paths
+    };
 
     std::env::join_paths(paths).unwrap_or_else(|_| std::env::var_os("PATH").unwrap_or_default())
 }

@@ -721,18 +721,17 @@ mod tests {
 
     #[test]
     fn config_path_honors_absolute_xdg_and_falls_back_to_dot_config() {
-        let home = Path::new("/Users/dev");
+        let home = unique_tmp_dir("home");
+        let default_path = home.join(".config").join("termi").join("config.toml");
+        assert_eq!(resolve_config_path_with(None, &home), default_path);
         assert_eq!(
-            resolve_config_path_with(None, home),
-            PathBuf::from("/Users/dev/.config/termi/config.toml")
+            resolve_config_path_with(Some(Path::new("relative/xdg")), &home),
+            default_path
         );
+        let xdg = unique_tmp_dir("xdg");
         assert_eq!(
-            resolve_config_path_with(Some(Path::new("relative/xdg")), home),
-            PathBuf::from("/Users/dev/.config/termi/config.toml")
-        );
-        assert_eq!(
-            resolve_config_path_with(Some(Path::new("/tmp/custom-xdg")), home),
-            PathBuf::from("/tmp/custom-xdg/termi/config.toml")
+            resolve_config_path_with(Some(&xdg), &home),
+            xdg.join("termi").join("config.toml")
         );
     }
 
