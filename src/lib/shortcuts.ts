@@ -4,7 +4,8 @@ export type ShortcutAction =
   | "split-vertical"
   | "split-horizontal"
   | "directory-dropdown"
-  | "toggle-hover-rail"
+  | "toggle-sidebar"
+  | "toggle-orb"
   | "open-settings"
   | "command-palette"
   | "next-tab"
@@ -29,7 +30,8 @@ export function matchShortcut(
       if (!event.shiftKey && key === "p") return "directory-dropdown";
       if (!event.shiftKey && key === "k") return "command-palette";
       if (!event.shiftKey && key === ",") return "open-settings";
-      if (event.shiftKey && key === "e") return "toggle-hover-rail";
+      if (event.shiftKey && key === "e") return "toggle-sidebar";
+      if (event.shiftKey && key === "o") return "toggle-orb";
       if (!event.shiftKey && key === "d") return "split-vertical";
       if (event.shiftKey && key === "d") return "split-horizontal";
       if (event.shiftKey && key === "]") return "next-tab";
@@ -48,7 +50,8 @@ export function matchShortcut(
     if (event.shiftKey && !event.altKey && key === "p") return "directory-dropdown";
     if (event.shiftKey && !event.altKey && key === "k") return "command-palette";
     if (!event.shiftKey && !event.altKey && key === ",") return "open-settings";
-    if (event.shiftKey && !event.altKey && key === "e") return "toggle-hover-rail";
+    if (event.shiftKey && !event.altKey && key === "e") return "toggle-sidebar";
+    if (event.shiftKey && !event.altKey && key === "o") return "toggle-orb";
     if (event.shiftKey && !event.altKey && key === "d") return "split-vertical";
     if (event.altKey && !event.shiftKey && key === "d") return "split-horizontal";
     if (!event.altKey && event.key === "Tab") {

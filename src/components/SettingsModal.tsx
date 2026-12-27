@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isPlaintextRemoteUrl } from "../lib/aiUrl";
 import {
   hasAiApiKey,
   openConfigInEditor,
@@ -13,29 +14,22 @@ interface SettingsModalProps {
   onNotice: (message: string) => void;
 }
 
-type SettingsSection = "appearance" | "terminal" | "git" | "dialect" | "ai";
+type SettingsSection =
+  | "appearance"
+  | "sidebar"
+  | "terminal"
+  | "git"
+  | "dialect"
+  | "ai";
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: "appearance", label: "Appearance" },
+  { id: "sidebar", label: "Sidebar" },
   { id: "terminal", label: "Terminal" },
   { id: "git", label: "Git" },
   { id: "dialect", label: "Dialect" },
   { id: "ai", label: "AI" },
 ];
-
-function isPlaintextRemote(urlStr: string): boolean {
-  try {
-    const u = new URL(urlStr);
-    const local =
-      u.hostname === "localhost" ||
-      u.hostname === "127.0.0.1" ||
-      u.hostname === "::1" ||
-      u.hostname === "[::1]";
-    return u.protocol === "http:" && !local;
-  } catch {
-    return false;
-  }
-}
 
 export function SettingsModal({ open, onClose, onNotice }: SettingsModalProps) {
   const config = useConfigStore((s) => s.config);
@@ -309,23 +303,6 @@ export function SettingsModal({ open, onClose, onNotice }: SettingsModalProps) {
                   )}
                 </div>
                 <div className={labelRowCls}>
-                  <span>Material</span>
-                  <select
-                    className={fieldCls}
-                    value={draft.appearance.material}
-                    onChange={(e) =>
-                      patch("appearance", { material: e.target.value })
-                    }
-                  >
-                    <option value="auto">Auto</option>
-                    <option value="hud_window">HUD Window</option>
-                    <option value="sidebar">Sidebar</option>
-                    <option value="mica">Mica</option>
-                    <option value="acrylic">Acrylic</option>
-                    <option value="none">None</option>
-                  </select>
-                </div>
-                <div className={labelRowCls}>
                   <span className="tabular-nums">
                     Opacity ({Math.round(draft.appearance.opacity * 100)}%)
                   </span>
@@ -383,6 +360,32 @@ export function SettingsModal({ open, onClose, onNotice }: SettingsModalProps) {
               </div>
             )}
 
+            {section === "sidebar" && (
+              <div className="flex flex-col gap-2">
+                <div className={labelRowCls}>
+                  <span>Sidebar mode</span>
+                  <select
+                    aria-label="Sidebar mode"
+                    className={fieldCls}
+                    value={draft.sidebar.mode}
+                    onChange={(e) =>
+                      patch("sidebar", {
+                        mode: e.target.value as AppConfig["sidebar"]["mode"],
+                      })
+                    }
+                  >
+                    <option value="hover">Hover (edge overlay)</option>
+                    <option value="pinned">Pinned (docked 48px)</option>
+                    <option value="toggle">Toggle (button &amp; shortcut)</option>
+                  </select>
+                </div>
+                <p className="text-[11px] leading-[1.45] text-[var(--termi-text-muted)]">
+                  Hover and Toggle overlay the terminal without reflowing panes.
+                  Pinned docks a 48 px rail beside the terminal.
+                </p>
+              </div>
+            )}
+
             {section === "terminal" && (
               <div className="flex flex-col gap-1">
                 <div className={labelRowCls}>
@@ -424,6 +427,14 @@ export function SettingsModal({ open, onClose, onNotice }: SettingsModalProps) {
                     draft.terminal.cursor_blink,
                     (v) => patch("terminal", { cursor_blink: v }),
                     "Toggle cursor blink"
+                  )}
+                </div>
+                <div className={labelRowCls}>
+                  <span>Command dividers</span>
+                  {toggleBtn(
+                    draft.terminal.block_dividers,
+                    (v) => patch("terminal", { block_dividers: v }),
+                    "Toggle command dividers"
                   )}
                 </div>
                 <div className={labelRowCls}>
@@ -594,7 +605,7 @@ export function SettingsModal({ open, onClose, onNotice }: SettingsModalProps) {
                     }
                   />
                 </div>
-                {isPlaintextRemote(draft.ai.base_url) && (
+                {isPlaintextRemoteUrl(draft.ai.base_url) && (
                   <p className="text-[11px] text-[var(--termi-amber-text)]">
                     Warning: plaintext http:// remote endpoint exposes traffic.
                   </p>

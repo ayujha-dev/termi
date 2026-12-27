@@ -8,7 +8,14 @@ import "@xterm/xterm/css/xterm.css";
 
 import { killPty, resizePty, spawnPty, writePty } from "../lib/ipc";
 import { attachOscParser, registerPaneBlockSlicer } from "../lib/oscParser";
+import {
+  clearPromptState,
+  createPrefixInversionState,
+  resetForPrompt,
+  stepPrefixInversion,
+} from "../lib/prefixInversion";
 import { useConfigStore } from "../stores/configStore";
+import { useOrbStore } from "../stores/orbStore";
 import { useTabsStore, type LeafPane } from "../stores/tabsStore";
 
 interface TerminalPaneProps {
@@ -65,6 +72,13 @@ export function TerminalPane({
   const ptyIdRef = useRef<string | null>(null);
   const lastSizeRef = useRef<{ cols: number; rows: number } | null>(null);
   const isTabActiveRef = useRef(isTabActive);
+  const isRemoteRef = useRef(pane.isRemote);
+  const inAltScreenRef = useRef(pane.inAltScreen);
+  const runningRef = useRef(pane.promptState === "running");
+  const prefixStateRef = useRef(createPrefixInversionState());
+  const syncDecorationsRef = useRef<
+    ((enabled: boolean, inAltScreen: boolean) => void) | null
+  >(null);
 
   const appearance = useConfigStore((s) => s.config.appearance);
   const terminalCfg = useConfigStore((s) => s.config.terminal);
@@ -78,6 +92,9 @@ export function TerminalPane({
   const setPaneTitle = useTabsStore((s) => s.setPaneTitle);
 
   isTabActiveRef.current = isTabActive;
+  isRemoteRef.current = pane.isRemote;
+  inAltScreenRef.current = pane.inAltScreen;
+  runningRef.current = pane.promptState === "running";
 
   // Keep live terminal options synced with config & theme.
   useEffect(() => {
@@ -91,6 +108,14 @@ export function TerminalPane({
     term.options.scrollback = terminalCfg.scrollback;
     term.options.theme = buildXtermTheme(resolvedTheme);
   }, [appearance, terminalCfg, resolvedTheme]);
+
+  // Keep OSC 133 command-block decorations synced with live toggle & alt-screen state.
+  useEffect(() => {
+    syncDecorationsRef.current?.(terminalCfg.block_dividers, pane.inAltScreen);
+    if (pane.inAltScreen) {
+      prefixStateRef.current = clearPromptState();
+    }
+  }, [terminalCfg.block_dividers, pane.inAltScreen]);
 
   // Refit & focus when tab/pane becomes active.
   useEffect(() => {
@@ -172,14 +197,36 @@ export function TerminalPane({
       onCwd: ({ path, host }) => {
         updatePaneOsc(tabId, pane.paneId, { cwd: path, host });
       },
-      onPrompt: ({ promptState, incrementPromptSeq, lastExitCode }) => {
+      onPrompt: ({ kind, promptState, incrementPromptSeq, lastExitCode }) => {
+        if (kind === "A" || kind === "B") {
+          runningRef.current = false;
+          prefixStateRef.current = inAltScreenRef.current
+            ? clearPromptState()
+            : resetForPrompt();
+        } else if (kind === "C") {
+          runningRef.current = true;
+          prefixStateRef.current = clearPromptState();
+        } else if (kind === "D") {
+          runningRef.current = false;
+          prefixStateRef.current = clearPromptState();
+        }
         updatePaneOsc(tabId, pane.paneId, {
           promptState,
           incrementPromptSeq,
           lastExitCode,
         });
       },
+      onAskOrb: (blockContext) => {
+        const orb = useOrbStore.getState();
+        orb.setMode("active");
+        orb.openPopover({ blockContext });
+      },
     });
+    syncDecorationsRef.current = oscParser.syncDecorations;
+    oscParser.syncDecorations(
+      useConfigStore.getState().config.terminal.block_dividers,
+      inAltScreenRef.current
+    );
     const unregisterSlicer = registerPaneBlockSlicer(
       pane.paneId,
       oscParser.sliceLastBlocks
@@ -191,7 +238,28 @@ export function TerminalPane({
 
     const dataDisposable = term.onData((text) => {
       const activePtyId = ptyIdRef.current;
-      if (activePtyId) {
+      if (!activePtyId) return;
+
+      const step = stepPrefixInversion(prefixStateRef.current, text, {
+        isRemote: isRemoteRef.current,
+        inAltScreen: inAltScreenRef.current,
+        running: runningRef.current,
+      });
+      prefixStateRef.current = step.next;
+
+      if (step.triggered) {
+        if (step.eraseSequence) {
+          void writePty(activePtyId, encoder.encode(step.eraseSequence)).catch(
+            () => {}
+          );
+        }
+        const orb = useOrbStore.getState();
+        orb.setMode("active");
+        orb.openPopover({ focusInput: true });
+        return;
+      }
+
+      if (!step.suppressByte) {
         void writePty(activePtyId, encoder.encode(text)).catch(() => {});
       }
     });
@@ -311,6 +379,7 @@ export function TerminalPane({
       if (resizeTimer !== null) window.clearTimeout(resizeTimer);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       unregisterSlicer();
+      syncDecorationsRef.current = null;
       oscParser.dispose();
       titleDisposable.dispose();
       dataDisposable.dispose();

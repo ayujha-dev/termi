@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
-  gitCheckRemoteDrift,
   listenConfigError,
   listenConfigUpdated,
   listenDialectConfirm,
@@ -18,12 +17,16 @@ import {
 } from "./lib/ipc";
 import { matchShortcut } from "./lib/shortcuts";
 import { useConfigStore } from "./stores/configStore";
+import { bootstrapGitListeners, useGitStore } from "./stores/gitStore";
+import { useOrbStore } from "./stores/orbStore";
 import { findLeaf, useTabsStore } from "./stores/tabsStore";
 import { TopBar } from "./components/TopBar";
 import { SplitPaneView } from "./components/SplitPaneView";
-import { HoverRail } from "./components/HoverRail";
+import { Sidebar } from "./components/Sidebar";
 import { DialectConfirmBar } from "./components/DialectConfirmBar";
 import { DialectHint } from "./components/DialectHint";
+import { CommandReviewBar } from "./components/CommandReviewBar";
+import { Orb } from "./components/orb/Orb";
 import { SettingsModal } from "./components/SettingsModal";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette";
 
@@ -36,6 +39,7 @@ export default function App() {
   const vibrancy = useConfigStore((s) => s.config.appearance.vibrancy);
   const opacity = useConfigStore((s) => s.config.appearance.opacity);
   const fontFamily = useConfigStore((s) => s.config.appearance.font_family);
+  const sidebarMode = useConfigStore((s) => s.config.sidebar.mode);
   const dialectCfg = useConfigStore((s) => s.config.dialect);
   const pinnedCommands = useConfigStore((s) => s.config.pinned_commands);
   const resolvedTheme = useConfigStore((s) => s.resolvedTheme);
@@ -53,10 +57,9 @@ export default function App() {
   const updatePaneStateByPty = useTabsStore((s) => s.updatePaneStateByPty);
 
   const [dirDropdownOpen, setDirDropdownOpen] = useState(false);
-  const [hoverRailOpen, setHoverRailOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [summaryTriggerNonce, setSummaryTriggerNonce] = useState(0);
   const [inGitRepo, setInGitRepo] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmEvent, setConfirmEvent] = useState<DialectConfirmEvent | null>(
@@ -85,7 +88,15 @@ export default function App() {
 
   useEffect(() => {
     void bootstrap();
+    bootstrapGitListeners();
   }, [bootstrap]);
+
+  // Close overlay sidebar state if user switches to pinned mode.
+  useEffect(() => {
+    if (sidebarMode === "pinned") {
+      setSidebarOpen(false);
+    }
+  }, [sidebarMode]);
 
   // Sync data-theme attribute and react to system theme changes.
   useEffect(() => {
@@ -158,8 +169,27 @@ export default function App() {
     const onKeyDown = (event: KeyboardEvent) => {
       const action = matchShortcut(event, os);
       if (!action) return;
-      event.preventDefault();
+      if (action === "toggle-sidebar") {
+        if (event.repeat) return;
+        const mode = useConfigStore.getState().config.sidebar.mode;
+        if (mode === "pinned") return;
+        event.preventDefault();
+        setSidebarOpen((open) => !open);
+        return;
+      }
+      if (action === "toggle-orb") {
+        if (event.repeat) return;
+        event.preventDefault();
+        const orb = useOrbStore.getState();
+        if (!orb.popoverOpen) {
+          orb.openPopover({ focusInput: orb.mode === "active" });
+        } else {
+          orb.toggleMode();
+        }
+        return;
+      }
 
+      event.preventDefault();
       if (action === "new-tab") {
         createTab();
       } else if (action === "close-pane") {
@@ -168,8 +198,6 @@ export default function App() {
         if (active) closePane(active.id, active.activePaneId);
       } else if (action === "directory-dropdown") {
         setDirDropdownOpen((open) => !open);
-      } else if (action === "toggle-hover-rail") {
-        setHoverRailOpen((open) => !open);
       } else if (action === "open-settings") {
         setSettingsOpen(true);
       } else if (action === "command-palette") {
@@ -223,11 +251,28 @@ export default function App() {
         hint: isMac ? "⌘P" : "Ctrl+Shift+P",
         run: () => setDirDropdownOpen(true),
       },
+      ...(sidebarMode !== "pinned"
+        ? [
+            {
+              id: "toggle-sidebar",
+              label: "Toggle sidebar",
+              hint: isMac ? "⌘⇧E" : "Ctrl+Shift+E",
+              run: () => setSidebarOpen((o) => !o),
+            },
+          ]
+        : []),
       {
-        id: "toggle-rail",
-        label: "Toggle HoverRail",
-        hint: isMac ? "⌘⇧E" : "Ctrl+Shift+E",
-        run: () => setHoverRailOpen((o) => !o),
+        id: "toggle-orb",
+        label: "Toggle AI / Git Orb",
+        hint: isMac ? "⌘⇧O" : "Ctrl+Shift+O",
+        run: () => {
+          const orb = useOrbStore.getState();
+          if (!orb.popoverOpen) {
+            orb.openPopover({ focusInput: orb.mode === "active" });
+          } else {
+            orb.toggleMode();
+          }
+        },
       },
       {
         id: "toggle-dialect",
@@ -246,7 +291,13 @@ export default function App() {
       {
         id: "summarize-session",
         label: "Summarize session",
-        run: () => setSummaryTriggerNonce((n) => n + 1),
+        run: () => {
+          if (!activeLeaf?.paneId) return;
+          const orb = useOrbStore.getState();
+          orb.setMode("active");
+          orb.openPopover();
+          void orb.startSummary(activeLeaf.paneId);
+        },
       },
       {
         id: "refresh-git",
@@ -256,7 +307,9 @@ export default function App() {
             showNotice("No active directory for Git check");
             return;
           }
-          void gitCheckRemoteDrift(activeLeaf.cwd, true, activeLeaf.paneId)
+          void useGitStore
+            .getState()
+            .checkDrift(activeLeaf.cwd, true, activeLeaf.paneId)
             .then((d) => showNotice(`Git drift: ${d.state.replace(/_/g, " ")}`))
             .catch((err) =>
               showNotice(err instanceof Error ? err.message : "Git check failed")
@@ -302,6 +355,7 @@ export default function App() {
     return [...base, ...pins];
   }, [
     os,
+    sidebarMode,
     createTab,
     splitActivePane,
     dialectCfg.enabled,
@@ -320,56 +374,89 @@ export default function App() {
         onToggleDirDropdown={() => setDirDropdownOpen((open) => !open)}
         onCloseDirDropdown={() => setDirDropdownOpen(false)}
         onOpenSettings={() => setSettingsOpen(true)}
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
         dialectPaused={dialectPaused}
         onGitRepoChange={setInGitRepo}
         onNotice={showNotice}
       />
 
-      {/* Background tabs stay mounted via CSS visibility layering (never display: none). */}
-      <main className="relative min-h-0 flex-1 overflow-hidden">
-        {tabs.map((tab) => {
-          const isActive = tab.id === activeTabId;
-          return (
-            <div
-              key={tab.id}
-              data-active={isActive}
-              className={
-                isActive
-                  ? "absolute inset-0 z-10"
-                  : "pointer-events-none invisible absolute inset-0 z-0"
-              }
-            >
-              <SplitPaneView
-                tabId={tab.id}
-                node={tab.root}
-                activePaneId={tab.activePaneId}
-                isTabActive={isActive}
-              />
-            </div>
-          );
-        })}
-
-        <DialectConfirmBar
-          event={confirmEvent}
-          solidSurface={solidSurface}
-          fontFamily={fontFamily}
-          onDismiss={() => setConfirmEvent(null)}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <Sidebar
+          open={sidebarOpen}
+          onOpenChange={setSidebarOpen}
+          inGitRepo={inGitRepo}
+          isRemote={activeLeaf?.isRemote ?? false}
+          inAltScreen={activeLeaf?.inAltScreen ?? false}
+          promptState={activeLeaf?.promptState ?? "prompt"}
+          paneId={activeLeaf?.paneId ?? null}
+          cwd={activeLeaf?.cwd ?? "~"}
+          ptyId={activeLeaf?.ptyId ?? null}
+          onOpenSettings={() => setSettingsOpen(true)}
           onNotice={showNotice}
         />
 
-        {!confirmEvent && (
-          <DialectHint
-            hint={hintEvent}
+        {/* Background tabs stay mounted via CSS visibility layering (never display: none). */}
+        <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
+          {tabs.map((tab) => {
+            const isActive = tab.id === activeTabId;
+            return (
+              <div
+                key={tab.id}
+                data-active={isActive}
+                className={
+                  isActive
+                    ? "absolute inset-0 z-10"
+                    : "pointer-events-none invisible absolute inset-0 z-0"
+                }
+              >
+                <SplitPaneView
+                  tabId={tab.id}
+                  node={tab.root}
+                  activePaneId={tab.activePaneId}
+                  isTabActive={isActive}
+                />
+              </div>
+            );
+          })}
+
+          <CommandReviewBar
+            paneId={activeLeaf?.paneId ?? null}
+            ptyId={activeLeaf?.ptyId ?? null}
+            cwd={activeLeaf?.cwd ?? "~"}
+            shellId={activeLeaf?.shellId ?? "auto"}
+            promptState={activeLeaf?.promptState ?? "prompt"}
+            inAltScreen={activeLeaf?.inAltScreen ?? false}
             solidSurface={solidSurface}
             fontFamily={fontFamily}
+            onNotice={showNotice}
           />
-        )}
 
+          <DialectConfirmBar
+            event={confirmEvent}
+            solidSurface={solidSurface}
+            fontFamily={fontFamily}
+            onDismiss={() => setConfirmEvent(null)}
+            onNotice={showNotice}
+          />
+
+          {!confirmEvent && (
+            <DialectHint
+              hint={hintEvent}
+              solidSurface={solidSurface}
+              fontFamily={fontFamily}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Shared bottom-right stack so transient notice toasts stack cleanly above the 44px Orb. */}
+      <div className="pointer-events-none fixed right-4 bottom-4 z-40 flex flex-col items-end gap-2">
         {notice && (
           <div
             role="status"
             aria-live="polite"
-            className="pointer-events-none fixed right-3 bottom-3 z-50 rounded-md border border-[var(--termi-border-strong)] px-3 py-1.5 text-[11.5px] text-[var(--termi-text)]"
+            className="pointer-events-auto rounded-md border border-[var(--termi-border-strong)] px-3 py-1.5 text-[11.5px] text-[var(--termi-text)]"
             style={{
               backgroundColor: solidSurface
                 ? "var(--termi-chrome-solid)"
@@ -384,20 +471,18 @@ export default function App() {
             {notice}
           </div>
         )}
-      </main>
 
-      <HoverRail
-        open={hoverRailOpen}
-        onOpenChange={setHoverRailOpen}
-        inGitRepo={inGitRepo}
-        isRemote={activeLeaf?.isRemote ?? false}
-        inAltScreen={activeLeaf?.inAltScreen ?? false}
-        promptState={activeLeaf?.promptState ?? "prompt"}
-        paneId={activeLeaf?.paneId ?? null}
-        ptyId={activeLeaf?.ptyId ?? null}
-        summaryTriggerNonce={summaryTriggerNonce}
-        onNotice={showNotice}
-      />
+        <Orb
+          paneId={activeLeaf?.paneId ?? null}
+          ptyId={activeLeaf?.ptyId ?? null}
+          cwd={activeLeaf?.cwd ?? "~"}
+          shellId={activeLeaf?.shellId ?? "auto"}
+          isRemote={activeLeaf?.isRemote ?? false}
+          solidSurface={solidSurface}
+          onOpenAiSettings={() => setSettingsOpen(true)}
+          onNotice={showNotice}
+        />
+      </div>
 
       <SettingsModal
         open={settingsOpen}

@@ -1,4 +1,5 @@
-import type { IMarker, Terminal } from "@xterm/xterm";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
 import type { PromptState, SummaryBlock } from "./ipc";
 
 export interface DecodedOsc7 {
@@ -13,9 +14,16 @@ export interface Osc133Update {
   lastExitCode?: number;
 }
 
+export interface BlockAskContext {
+  command?: string;
+  output: string;
+  exitCode?: number;
+}
+
 export interface OscCallbacks {
   onCwd?: (update: DecodedOsc7) => void;
   onPrompt?: (update: Osc133Update) => void;
+  onAskOrb?: (ctx: BlockAskContext) => void;
 }
 
 export type BlockSlicer = (maxBlocks: number, maxBytes: number) => SummaryBlock[];
@@ -50,10 +58,24 @@ interface CommandBoundary {
   promptStart: IMarker | null;
   exitCode?: number;
   running: boolean;
+  startedAtMs?: number;
+  endedAtMs?: number;
+  durationMs?: number;
+  decoration?: IDecoration;
+  metaEl?: HTMLElement | null;
 }
 
 const MAX_MARKERS = 64;
+const COPY_CAP_BYTES = 64 * 1024;
+const ASK_ORB_CAP_BYTES = 4 * 1024;
 const utf8Encoder = new TextEncoder();
+
+function formatDuration(durationMs?: number): string | null {
+  if (durationMs === undefined || durationMs < 50) return null;
+  if (durationMs < 1000) return `${Math.round(durationMs)}ms`;
+  if (durationMs < 60_000) return `${(durationMs / 1000).toFixed(1)}s`;
+  return `${(durationMs / 60_000).toFixed(1)}m`;
+}
 
 function readBufferLines(
   terminal: Terminal,
@@ -161,22 +183,197 @@ export function parseOsc133(payload: string): Osc133Update | null {
 
 /**
  * Registers xterm.js OSC 7 (CWD) and OSC 133 (prompt/command/exit) handlers
- * with marker-based command boundary recording (zero scrollback stored in JS state).
- * Authoritative `isRemote` and `inAltScreen` flags continue to sync from Rust's `pty://state`.
+ * with marker-based command boundary recording and optional divider decorations.
  */
 export function attachOscParser(
   terminal: Terminal,
   callbacks: OscCallbacks
-): { sliceLastBlocks: BlockSlicer; dispose: () => void } {
+): {
+  sliceLastBlocks: BlockSlicer;
+  syncDecorations: (enabled: boolean, inAltScreen: boolean) => void;
+  dispose: () => void;
+} {
   const boundaries: CommandBoundary[] = [];
   let pendingPromptMarker: IMarker | null = null;
+  let decorationsEnabled = true;
+  let altScreenActive = false;
+
+  const readBoundaryContent = (
+    b: CommandBoundary,
+    outputByteCap: number
+  ): { command?: string; output: string } => {
+    if (b.start.isDisposed || b.start.line < 0) return { output: "" };
+    const buf = terminal.buffer.active;
+    const startLine = b.start.line;
+    const endLine =
+      b.end && !b.end.isDisposed && b.end.line >= startLine
+        ? b.end.line
+        : buf.length - 1;
+
+    let command: string | undefined;
+    if (b.promptStart && !b.promptStart.isDisposed && b.promptStart.line >= 0) {
+      const cmdText = readBufferLines(
+        terminal,
+        b.promptStart.line,
+        Math.max(b.promptStart.line, startLine)
+      );
+      if (cmdText.trim()) command = cmdText.trim().slice(0, 400);
+    }
+
+    const rawOutput = readBufferLines(terminal, startLine, endLine);
+    return {
+      command,
+      output: truncateTailBytes(rawOutput, outputByteCap),
+    };
+  };
+
+  const attachDecoration = (b: CommandBoundary) => {
+    if (
+      !decorationsEnabled ||
+      altScreenActive ||
+      b.decoration ||
+      !b.end ||
+      b.end.isDisposed ||
+      b.start.isDisposed
+    ) {
+      return;
+    }
+
+    let decoration: IDecoration | undefined;
+    try {
+      decoration = terminal.registerDecoration({
+        marker: b.end,
+        layer: "top",
+        x: 0,
+        width: Math.max(1, terminal.cols),
+        height: 1,
+      });
+    } catch {
+      return;
+    }
+    if (!decoration) return;
+
+    b.decoration = decoration;
+
+    const mountDom = (el: HTMLElement) => {
+      // Guard against duplicate mounting when onRender re-fires on scroll/resize.
+      if (el.dataset.termiMounted === "1") return;
+      el.dataset.termiMounted = "1";
+      el.classList.add("termi-block-row");
+      b.metaEl = el;
+
+      const line = document.createElement("div");
+      line.className = "termi-block-divider";
+      el.appendChild(line);
+
+      const meta = document.createElement("div");
+      meta.className = "termi-block-meta";
+
+      const dot = document.createElement("span");
+      dot.className = "termi-block-dot";
+      if (b.exitCode === 0) {
+        dot.style.backgroundColor = "var(--termi-live-success)";
+        dot.title = "exit 0";
+      } else if (b.exitCode !== undefined) {
+        dot.style.backgroundColor = "var(--termi-live-danger)";
+        dot.title = `exit ${b.exitCode}`;
+      } else {
+        dot.style.backgroundColor = "var(--termi-live-warn)";
+        dot.title = "exit unknown";
+      }
+      meta.appendChild(dot);
+
+      const formatted = formatDuration(b.durationMs);
+      if (formatted) {
+        const dur = document.createElement("span");
+        dur.className = "termi-block-duration";
+        dur.textContent = formatted;
+        meta.appendChild(dur);
+      }
+
+      const actions = document.createElement("span");
+      actions.className = "termi-block-actions";
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "termi-block-btn";
+      copyBtn.textContent = "Copy";
+      copyBtn.setAttribute("aria-label", "Copy command block");
+      copyBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const { command, output } = readBoundaryContent(b, COPY_CAP_BYTES);
+        const text = command ? `${command}\n${output}` : output;
+        void writeText(text)
+          .then(() => {
+            copyBtn.textContent = "Copied";
+            window.setTimeout(() => {
+              copyBtn.textContent = "Copy";
+            }, 1000);
+          })
+          .catch(() => {});
+      });
+      actions.appendChild(copyBtn);
+
+      if (callbacks.onAskOrb) {
+        const askBtn = document.createElement("button");
+        askBtn.type = "button";
+        askBtn.className = "termi-block-btn";
+        askBtn.textContent = "Ask Orb";
+        askBtn.setAttribute("aria-label", "Ask Orb about this command block");
+        askBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const { command, output } = readBoundaryContent(b, ASK_ORB_CAP_BYTES);
+          callbacks.onAskOrb?.({ command, output, exitCode: b.exitCode });
+        });
+        actions.appendChild(askBtn);
+      }
+
+      meta.appendChild(actions);
+      el.appendChild(meta);
+    };
+
+    decoration.onRender((el) => {
+      mountDom(el);
+    });
+    decoration.onDispose(() => {
+      b.metaEl = null;
+      b.decoration = undefined;
+    });
+  };
+
+  const disposeDecoration = (b: CommandBoundary) => {
+    b.decoration?.dispose();
+    b.decoration = undefined;
+    b.metaEl = null;
+  };
+
+  const syncDecorations = (enabled: boolean, inAltScreen: boolean) => {
+    decorationsEnabled = enabled;
+    altScreenActive = inAltScreen;
+
+    if (!enabled || inAltScreen) {
+      for (const b of boundaries) {
+        disposeDecoration(b);
+      }
+      return;
+    }
+
+    for (const b of boundaries) {
+      if (!b.running && b.end && !b.end.isDisposed && !b.start.isDisposed) {
+        attachDecoration(b);
+      }
+    }
+  };
 
   const pruneMarkers = () => {
     while (boundaries.length > MAX_MARKERS) {
       const dropped = boundaries.shift();
-      dropped?.start.dispose();
-      dropped?.end?.dispose();
-      dropped?.promptStart?.dispose();
+      if (dropped) {
+        disposeDecoration(dropped);
+        dropped.start.dispose();
+        dropped.end?.dispose();
+        dropped.promptStart?.dispose();
+      }
     }
   };
 
@@ -199,6 +396,7 @@ export function attachOscParser(
   const osc133 = terminal.parser.registerOscHandler(133, (data) => {
     const update = parseOsc133(data);
     if (update) {
+      const now = performance.now();
       if (update.kind === "A") {
         pendingPromptMarker?.dispose();
         pendingPromptMarker = safeMarker();
@@ -207,6 +405,11 @@ export function attachOscParser(
         if (prev && prev.running && !prev.end) {
           prev.running = false;
           prev.end = safeMarker();
+          prev.endedAtMs = now;
+          if (prev.startedAtMs !== undefined && now >= prev.startedAtMs) {
+            prev.durationMs = now - prev.startedAtMs;
+          }
+          attachDecoration(prev);
         }
         const start = safeMarker();
         if (start) {
@@ -215,6 +418,7 @@ export function attachOscParser(
             end: null,
             promptStart: pendingPromptMarker,
             running: true,
+            startedAtMs: now,
           });
           pendingPromptMarker = null;
           pruneMarkers();
@@ -225,6 +429,11 @@ export function attachOscParser(
           current.running = false;
           current.end = safeMarker();
           current.exitCode = update.lastExitCode;
+          current.endedAtMs = now;
+          if (current.startedAtMs !== undefined && now >= current.startedAtMs) {
+            current.durationMs = now - current.startedAtMs;
+          }
+          attachDecoration(current);
         }
       }
       callbacks.onPrompt?.(update);
@@ -238,7 +447,6 @@ export function attachOscParser(
     const buf = terminal.buffer.active;
 
     if (boundaries.length === 0) {
-      // Fallback when shell hasn't emitted OSC 133 yet: tail recent buffer lines.
       const start = Math.max(0, buf.length - 120);
       const raw = readBufferLines(terminal, start, buf.length - 1);
       if (!raw.trim()) return [];
@@ -290,12 +498,14 @@ export function attachOscParser(
 
   return {
     sliceLastBlocks,
+    syncDecorations,
     dispose: () => {
       osc7.dispose();
       osc133.dispose();
       pendingPromptMarker?.dispose();
       pendingPromptMarker = null;
       for (const b of boundaries) {
+        disposeDecoration(b);
         b.start.dispose();
         b.end?.dispose();
         b.promptStart?.dispose();

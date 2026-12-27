@@ -25,12 +25,17 @@ export interface AppearanceConfig {
   ligatures: boolean;
 }
 
+export interface SidebarConfig {
+  mode: "hover" | "pinned" | "toggle";
+}
+
 export interface TerminalConfig {
   default_shell: string;
   scrollback: number;
   cursor_style: "block" | "bar" | "underline";
   cursor_blink: boolean;
   new_tab_cwd: "home" | "active";
+  block_dividers: boolean;
 }
 
 export interface GitConfig {
@@ -83,6 +88,7 @@ export interface AppConfig {
   schema_version: number;
   appearance: AppearanceConfig;
   terminal: TerminalConfig;
+  sidebar: SidebarConfig;
   git: GitConfig;
   dialect: DialectConfig;
   ai: AiConfig;
@@ -358,6 +364,20 @@ export interface GitActionResult {
   conflictedFiles: string[];
 }
 
+export interface BranchInfo {
+  name: string;
+  isCurrent: boolean;
+  upstream?: string | null;
+}
+
+export interface RemoteWebInfo {
+  remote: string;
+  remoteUrl: string;
+  host?: string | null;
+  repoUrl?: string | null;
+  newPrUrl?: string | null;
+}
+
 export interface GitStatusEvent {
   paneId: string;
   cwd: string;
@@ -418,6 +438,25 @@ export async function gitPull(
 
 export async function gitPush(cwd: string): Promise<GitActionResult> {
   return invoke<GitActionResult>("git_push", { cwd });
+}
+
+export async function gitListBranches(cwd: string): Promise<BranchInfo[]> {
+  if (!isTauri()) return [];
+  return invoke<BranchInfo[]>("git_list_branches", { cwd });
+}
+
+export async function gitSwitchBranch(
+  cwd: string,
+  branch: string
+): Promise<GitActionResult> {
+  return invoke<GitActionResult>("git_switch_branch", { cwd, branch });
+}
+
+export async function gitRemoteWebInfo(
+  cwd: string
+): Promise<RemoteWebInfo | null> {
+  if (!isTauri()) return null;
+  return invoke<RemoteWebInfo | null>("git_remote_web_info", { cwd });
 }
 
 export async function openConflictsInEditor(
@@ -634,6 +673,95 @@ export async function summarizeSession(params: {
 export async function cancelSummary(summaryId: string): Promise<void> {
   if (!isTauri()) return;
   return invoke<void>("cancel_summary", { summaryId });
+}
+
+export type AiRequestKind = "summary" | "cmd" | "explain";
+
+export interface SuggestCommandRequest {
+  requestId: string;
+  trigger: "suggest" | "fix";
+  intent?: string;
+  shell: string;
+  cwd: string;
+  failedCommand?: string;
+  errorOutput?: string;
+  exitCode?: number;
+}
+
+export type RiskLevel = "SAFE" | "MODERATE" | "DANGEROUS" | "CRITICAL";
+
+export interface RiskViolation {
+  ruleId: string;
+  message: string;
+  severity: RiskLevel;
+}
+
+export interface RiskReport {
+  level: RiskLevel;
+  score: number;
+  violations: RiskViolation[];
+  isBlocked: boolean;
+}
+
+export interface SecretMatch {
+  secretType: string;
+  masked: string;
+}
+
+export interface FlagExplanation {
+  flag: string;
+  description: string;
+}
+
+export interface CommandSuggestion {
+  requestId: string;
+  command: string;
+  summary: string;
+  flagsBreakdown: FlagExplanation[];
+  notes: string;
+  risk: RiskReport;
+  secrets: SecretMatch[];
+  canInsert: boolean;
+}
+
+export interface ExplainBlockRequest {
+  requestId: string;
+  command: string;
+  output: string;
+  exitCode?: number;
+  shell: string;
+  cwd: string;
+}
+
+export interface ExplainResult {
+  requestId: string;
+  text: string;
+}
+
+export async function suggestCommand(
+  req: SuggestCommandRequest
+): Promise<CommandSuggestion> {
+  if (!isTauri()) {
+    throw new Error("Command suggestion requires the Tauri backend.");
+  }
+  return invoke<CommandSuggestion>("suggest_command", { req });
+}
+
+export async function explainBlock(
+  req: ExplainBlockRequest
+): Promise<ExplainResult> {
+  if (!isTauri()) {
+    throw new Error("Block explanation requires the Tauri backend.");
+  }
+  return invoke<ExplainResult>("explain_block", { req });
+}
+
+export async function cancelAiRequest(
+  kind: AiRequestKind,
+  requestId: string
+): Promise<void> {
+  if (!isTauri()) return;
+  return invoke<void>("cancel_ai_request", { kind, requestId });
 }
 
 export async function setAiApiKey(

@@ -2,6 +2,12 @@
 
 :root {
   color-scheme: dark;
+  --termi-font-sans: "Inter", -apple-system, BlinkMacSystemFont,
+    "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --termi-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --termi-terminal-pad-x: 14px;
+  --termi-terminal-pad-y: 12px;
+
   --termi-chrome-bg: rgba(18, 18, 22, 0.78);
   --termi-chrome-solid: #121216;
   --termi-overlay-bg: rgba(18, 18, 22, 0.9);
@@ -28,13 +34,30 @@
   --termi-amber-border: rgba(217, 155, 48, 0.28);
   --termi-window-close-hover: #c42b1c;
   --termi-window-close-text: #ffffff;
+
+  /* Dual-State Orb & Live Status */
+  --termi-orb-active-core: #ffd27a;
+  --termi-orb-active-mid: #ff9c2e;
+  --termi-orb-active-rim: #d47222;
+  --termi-orb-dormant-core: #9db8ee;
+  --termi-orb-dormant-mid: #5a7fcf;
+  --termi-orb-dormant-rim: #2c4680;
+  --termi-orb-dormant-glow: rgba(90, 127, 207, 0.35);
+  --termi-orb-ring-track: rgba(157, 184, 238, 0.28);
+  --termi-orb-success: #10b981;
+  --termi-orb-drift: var(--termi-amber-text);
+  --termi-live-success: #10b981;
+  --termi-live-danger: #fb7185;
+  --termi-live-warn: #f59e0b;
+  --termi-danger-bg: rgba(251, 113, 133, 0.12);
+  --termi-danger-border: rgba(251, 113, 133, 0.32);
 }
 
 :root[data-theme="light"] {
   color-scheme: light;
   --termi-chrome-bg: rgba(245, 245, 247, 0.82);
   --termi-chrome-solid: #f5f5f7;
-  --termi-overlay-bg: rgba(246, 246, 248, 0.92);
+  --termi-overlay-bg: rgba(246, 246, 248, 0.94);
   --termi-canvas-rgb: 250, 250, 252;
   --termi-border: rgba(0, 0, 0, 0.08);
   --termi-border-strong: rgba(0, 0, 0, 0.18);
@@ -56,6 +79,23 @@
   --termi-amber-bg: rgba(217, 146, 28, 0.11);
   --termi-amber-bg-hover: rgba(217, 146, 28, 0.18);
   --termi-amber-border: rgba(180, 116, 16, 0.28);
+
+  /* Dual-State Orb & Live Status (darkened for light surface contrast) */
+  --termi-orb-active-core: #ffd27a;
+  --termi-orb-active-mid: #ff9c2e;
+  --termi-orb-active-rim: #d47222;
+  --termi-orb-dormant-core: #7e9bd6;
+  --termi-orb-dormant-mid: #4466b0;
+  --termi-orb-dormant-rim: #2a3f73;
+  --termi-orb-dormant-glow: rgba(68, 102, 176, 0.24);
+  --termi-orb-ring-track: rgba(68, 102, 176, 0.24);
+  --termi-orb-success: #047857;
+  --termi-orb-drift: var(--termi-amber-text);
+  --termi-live-success: #047857;
+  --termi-live-danger: #be123c;
+  --termi-live-warn: #b45309;
+  --termi-danger-bg: rgba(190, 18, 60, 0.08);
+  --termi-danger-border: rgba(190, 18, 60, 0.26);
 }
 
 html,
@@ -68,8 +108,7 @@ body,
   overflow: hidden;
   background: transparent;
   color: var(--termi-text);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable",
-    "Segoe UI", sans-serif;
+  font-family: var(--termi-font-sans);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -92,7 +131,7 @@ body,
 
 .termi-xterm-host .xterm {
   height: 100%;
-  padding: 6px 10px 8px;
+  padding: var(--termi-terminal-pad-y) var(--termi-terminal-pad-x) 14px;
 }
 
 .termi-xterm-host .xterm-viewport {
@@ -116,11 +155,231 @@ body,
   background: var(--termi-divider-hover);
 }
 
+/* OSC 133 Command-Block Dividers */
+.termi-block-row {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.termi-block-divider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--termi-border);
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+
+.termi-block-row:hover .termi-block-divider,
+.termi-block-row:focus-within .termi-block-divider {
+  opacity: 1;
+}
+
+.termi-block-meta {
+  position: absolute;
+  top: 0;
+  right: 4px;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  font-family: var(--termi-font-sans);
+  font-size: 10.5px;
+  color: var(--termi-text-muted);
+  pointer-events: auto;
+}
+
+.termi-block-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.termi-block-duration {
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.termi-block-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.termi-block-row:hover .termi-block-actions,
+.termi-block-row:focus-within .termi-block-actions,
+.termi-block-meta:hover .termi-block-actions {
+  opacity: 1;
+}
+
+.termi-block-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--termi-border);
+  background: var(--termi-overlay-bg);
+  color: var(--termi-text);
+  font-family: var(--termi-font-sans);
+  font-size: 10px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.termi-block-btn:hover {
+  border-color: var(--termi-border-strong);
+  background: var(--termi-pill-hover);
+}
+
+.termi-block-btn:focus-visible {
+  outline: 1px solid var(--termi-border-strong);
+  outline-offset: -1px;
+}
+
+/* Dual-State Orb Choreography (clean-room 2D SVG/CSS) */
+@keyframes termi-orb-breath-active {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.96;
+  }
+  50% {
+    transform: scale(1.022);
+    opacity: 1;
+  }
+}
+
+@keyframes termi-orb-breath-dormant {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.94;
+  }
+  50% {
+    transform: scale(1.016);
+    opacity: 1;
+  }
+}
+
+@keyframes termi-orb-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes termi-orb-drift-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
+@keyframes termi-orb-success-pulse {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.24);
+    opacity: 0;
+  }
+}
+
+@keyframes termi-orb-tilt {
+  0% {
+    transform: rotate(0deg);
+  }
+  18% {
+    transform: rotate(-6deg);
+  }
+  40% {
+    transform: rotate(6deg);
+  }
+  62% {
+    transform: rotate(-3deg);
+  }
+  82% {
+    transform: rotate(2deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+
+@keyframes termi-orb-shockwave {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+.termi-orb-core-active {
+  animation: termi-orb-breath-active 4.5s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.termi-orb-core-dormant {
+  animation: termi-orb-breath-dormant 6s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.termi-orb-spin {
+  animation: termi-orb-spin 1.6s linear infinite;
+  transform-origin: center;
+}
+
+.termi-orb-ring-spin {
+  animation: termi-orb-spin 1.2s linear infinite;
+  transform-origin: center;
+}
+
+.termi-orb-drift {
+  animation: termi-orb-drift-pulse 2.4s ease-in-out infinite;
+}
+
+.termi-orb-signal-pulse {
+  animation: termi-orb-success-pulse 1.2s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+  transform-origin: center;
+}
+
+.termi-orb-signal-tilt {
+  animation: termi-orb-tilt 0.6s cubic-bezier(0.22, 1, 0.36, 1) 1;
+  transform-origin: center;
+}
+
+.termi-orb-signal-shockwave {
+  animation: termi-orb-shockwave 0.7s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+  transform-origin: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .termi-orb-drift {
+    opacity: 0.75;
   }
 }

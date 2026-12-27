@@ -5,6 +5,7 @@ import { findLeaf, useTabsStore } from "../stores/tabsStore";
 import { useConfigStore } from "../stores/configStore";
 import { DirectoryDropdown } from "./DirectoryDropdown";
 import { GitPill } from "./GitPill";
+import { IconSidebar } from "./icons";
 import { ShellSwitcher, type ShellMenuPosition } from "./ShellSwitcher";
 
 interface TopBarProps {
@@ -12,6 +13,8 @@ interface TopBarProps {
   onToggleDirDropdown: () => void;
   onCloseDirDropdown: () => void;
   onOpenSettings: () => void;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
   dialectPaused?: string | null;
   onGitRepoChange?: (inGitRepo: boolean) => void;
   onNotice: (message: string) => void;
@@ -45,6 +48,8 @@ export function TopBar({
   onToggleDirDropdown,
   onCloseDirDropdown,
   onOpenSettings,
+  sidebarOpen,
+  onToggleSidebar,
   dialectPaused,
   onGitRepoChange,
   onNotice,
@@ -55,6 +60,7 @@ export function TopBar({
   const opacity = useConfigStore((s) => s.config.appearance.opacity);
   const fontFamily = useConfigStore((s) => s.config.appearance.font_family);
   const dialectCfg = useConfigStore((s) => s.config.dialect);
+  const sidebarMode = useConfigStore((s) => s.config.sidebar.mode);
 
   const tabs = useTabsStore((s) => s.tabs);
   const activeTabId = useTabsStore((s) => s.activeTabId);
@@ -216,16 +222,35 @@ export function TopBar({
     <GitPill
       paneId={activeLeaf.paneId}
       cwd={fullCwd}
-      ptyId={activeLeaf.ptyId}
       isRemote={activeLeaf.isRemote}
       promptState={activeLeaf.promptState}
-      anchorAlign={isWindows ? "left" : "right"}
-      solidSurface={solidSurface}
       fontFamily={fontFamily}
       onGitRepoChange={onGitRepoChange}
-      onNotice={onNotice}
     />
   ) : null;
+
+  const sidebarToggleButton =
+    sidebarMode === "toggle" ? (
+      <button
+        type="button"
+        data-termi-sidebar-toggle
+        onClick={onToggleSidebar}
+        aria-label="Toggle sidebar"
+        aria-expanded={sidebarOpen}
+        title={`Toggle sidebar (${isMac ? "⌘⇧E" : "Ctrl+Shift+E"})`}
+        className="termi-no-drag flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--termi-text-muted)] transition-colors duration-150 hover:bg-[var(--termi-tab-hover)] hover:text-[var(--termi-text)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
+        style={
+          sidebarOpen
+            ? {
+                backgroundColor: "var(--termi-tab-active)",
+                color: "var(--termi-text)",
+              }
+            : undefined
+        }
+      >
+        <IconSidebar size={15} />
+      </button>
+    ) : null;
 
   const targetShellLabel =
     dialectCfg.target_shell === "auto"
@@ -352,6 +377,9 @@ export function TopBar({
         paddingRight: isWindows ? 0 : 10,
       }}
     >
+      {/* Sidebar toggle: cleanly after macOS traffic-light inset, leftmost on Windows/Linux. */}
+      {sidebarToggleButton}
+
       {/* Windows: CWD breadcrumb pill, Git pill, dialect badge, and settings sit on the left. */}
       {isWindows && (
         <div className="flex shrink-0 items-center gap-1.5">

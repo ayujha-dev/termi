@@ -28,6 +28,10 @@ const DEFAULT_CONFIG: AppConfig = {
     cursor_style: "bar",
     cursor_blink: false,
     new_tab_cwd: "home",
+    block_dividers: true,
+  },
+  sidebar: {
+    mode: "hover",
   },
   git: {
     enabled: true,

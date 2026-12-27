@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import { killPty, type PromptState, type PtyStateEvent } from "../lib/ipc";
+import { useGitStore } from "./gitStore";
+import { useOrbStore } from "./orbStore";
 
 export type SplitDirection = "horizontal" | "vertical";
 
@@ -85,6 +87,16 @@ export function findLeaf(node: PaneNode, paneId: string): LeafPane | null {
 export function firstLeaf(node: PaneNode): LeafPane {
   if (node.type === "leaf") return node;
   return firstLeaf(node.first);
+}
+
+export function collectPaneIds(node: PaneNode, out: string[] = []): string[] {
+  if (node.type === "leaf") {
+    out.push(node.paneId);
+    return out;
+  }
+  collectPaneIds(node.first, out);
+  collectPaneIds(node.second, out);
+  return out;
 }
 
 function collectPtyIds(node: PaneNode, out: string[] = []): string[] {
@@ -199,6 +211,11 @@ function safeKill(ptyId: string | null) {
   }
 }
 
+function cleanupPaneStores(paneId: string) {
+  useGitStore.getState().removePane(paneId);
+  useOrbStore.getState().removePane(paneId);
+}
+
 interface TabsState {
   tabs: Tab[];
   activeTabId: string;
@@ -260,6 +277,9 @@ export const useTabsStore = create<TabsState>((set, get) => ({
 
     for (const ptyId of collectPtyIds(target.root)) {
       safeKill(ptyId);
+    }
+    for (const paneId of collectPaneIds(target.root)) {
+      cleanupPaneStores(paneId);
     }
 
     const remaining = state.tabs.filter((t) => t.id !== tabId);
@@ -335,6 +355,7 @@ export const useTabsStore = create<TabsState>((set, get) => ({
 
     const { next, removedPtyId } = removeLeaf(tab.root, paneId);
     safeKill(removedPtyId);
+    cleanupPaneStores(paneId);
 
     if (!next) {
       get().closeTab(tabId);
