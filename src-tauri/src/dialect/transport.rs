@@ -348,9 +348,9 @@ pub fn start_named_pipe_transport(
         PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
     };
     use windows_sys::Win32::System::Threading::{
-        CreateEventW, GetOverlappedResult, WaitForMultipleObjects, INFINITE,
+        CreateEventW, WaitForMultipleObjects, INFINITE,
     };
-    use windows_sys::Win32::System::IO::OVERLAPPED;
+    use windows_sys::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
 
     let short_name = format!("termi-{}-{generation}-{rand_hex}", std::process::id());
     let pipe_name = format!(r"\\.\pipe\{short_name}");
