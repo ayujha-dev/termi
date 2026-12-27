@@ -1,6 +1,7 @@
 [package]
 name = "termi"
-version = "0.1.0"
+version = "0.1.1-alpha"
+license = "MIT"
 description = "Fast, local-first, minimalist cross-platform terminal"
 edition = "2021"
 
