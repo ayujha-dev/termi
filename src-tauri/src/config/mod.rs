@@ -23,6 +23,7 @@ pub struct AppConfig {
     pub schema_version: u32,
     pub appearance: AppearanceConfig,
     pub terminal: TerminalConfig,
+    pub sidebar: SidebarConfig,
     pub git: GitConfig,
     pub dialect: DialectConfig,
     pub ai: AiConfig,
@@ -35,10 +36,25 @@ impl Default for AppConfig {
             schema_version: CURRENT_SCHEMA_VERSION,
             appearance: AppearanceConfig::default(),
             terminal: TerminalConfig::default(),
+            sidebar: SidebarConfig::default(),
             git: GitConfig::default(),
             dialect: DialectConfig::default(),
             ai: AiConfig::default(),
             pinned_commands: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SidebarConfig {
+    pub mode: String,
+}
+
+impl Default for SidebarConfig {
+    fn default() -> Self {
+        Self {
+            mode: "hover".to_string(),
         }
     }
 }
@@ -71,6 +87,10 @@ impl Default for AppearanceConfig {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct TerminalConfig {
@@ -79,6 +99,8 @@ pub struct TerminalConfig {
     pub cursor_style: String,
     pub cursor_blink: bool,
     pub new_tab_cwd: String,
+    #[serde(default = "default_true")]
+    pub block_dividers: bool,
 }
 
 impl Default for TerminalConfig {
@@ -89,6 +111,7 @@ impl Default for TerminalConfig {
             cursor_style: "bar".to_string(),
             cursor_blink: false,
             new_tab_cwd: "home".to_string(),
+            block_dividers: true,
         }
     }
 }
@@ -367,6 +390,7 @@ impl ConfigManager {
         }
 
         let mut warnings = Vec::new();
+        validate_sidebar_config(&mut next.sidebar, &mut warnings);
         validate_dialect_config(&mut next.dialect, &mut warnings);
 
         let mut guard = self.state.lock().expect("config mutex poisoned");
@@ -536,6 +560,8 @@ pub fn load_from_bytes(bytes: &[u8]) -> AppResult<ConfigResponse> {
     })
     .map_err(|e| AppError::new("config_parse_error", e.to_string()))?;
 
+    validate_sidebar_config(&mut config.sidebar, &mut warnings);
+    validate_appearance_config(&config.appearance, &mut warnings);
     validate_dialect_config(&mut config.dialect, &mut warnings);
 
     if config.schema_version > CURRENT_SCHEMA_VERSION {
@@ -550,6 +576,25 @@ pub fn load_from_bytes(bytes: &[u8]) -> AppResult<ConfigResponse> {
         revision: hash_bytes(bytes),
         warnings,
     })
+}
+
+pub fn validate_sidebar_config(sidebar: &mut SidebarConfig, warnings: &mut Vec<String>) {
+    if !matches!(sidebar.mode.as_str(), "hover" | "pinned" | "toggle") {
+        warnings.push(format!(
+            "Invalid sidebar.mode {:?}; expected hover|pinned|toggle, falling back to \"hover\"",
+            sidebar.mode
+        ));
+        sidebar.mode = "hover".to_string();
+    }
+}
+
+pub fn validate_appearance_config(appearance: &AppearanceConfig, warnings: &mut Vec<String>) {
+    if appearance.material != "auto" {
+        warnings.push(format!(
+            "appearance.material {:?} is deferred in v2 while static platform window effects are active; value preserved",
+            appearance.material
+        ));
+    }
 }
 
 pub fn validate_dialect_config(dialect: &mut DialectConfig, warnings: &mut Vec<String>) {
@@ -773,5 +818,73 @@ custom_rules = [
         assert_eq!(loaded.config.dialect.custom_rules[0].safety, "mutating");
         assert_eq!(loaded.config.dialect.custom_rules[1].id, "ok");
         assert!(loaded.warnings.len() >= 6);
+    }
+
+    #[test]
+    fn v1_toml_loads_with_v2_defaults() {
+        let loaded = load_from_bytes(
+            br#"
+schema_version = 1
+
+[appearance]
+theme = "dark"
+
+[terminal]
+scrollback = 5000
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(loaded.config.sidebar.mode, "hover");
+        assert!(loaded.config.terminal.block_dividers);
+        assert_eq!(loaded.config.appearance.material, "auto");
+        assert!(loaded.warnings.is_empty(), "unexpected warnings: {:?}", loaded.warnings);
+    }
+
+    #[test]
+    fn invalid_sidebar_mode_warns_and_falls_back_to_hover() {
+        let loaded = load_from_bytes(
+            br#"
+[sidebar]
+mode = "floating"
+unknown_sidebar_key = 42
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(loaded.config.sidebar.mode, "hover");
+        assert!(loaded.warnings.iter().any(|w| w.contains("sidebar.mode")));
+        assert!(loaded.warnings.iter().any(|w| w.contains("sidebar.unknown_sidebar_key")));
+    }
+
+    #[test]
+    fn non_default_material_warns_and_preserves_value() {
+        let loaded = load_from_bytes(
+            br#"
+[appearance]
+material = "acrylic"
+"#,
+        )
+        .unwrap();
+
+        assert_eq!(loaded.config.appearance.material, "acrylic");
+        assert!(
+            loaded.warnings.iter().any(|w| w.contains("appearance.material")),
+            "expected material warning, got: {:?}",
+            loaded.warnings
+        );
+    }
+
+    #[test]
+    fn sidebar_valid_modes_and_block_dividers_false_round_trip() {
+        for mode in ["hover", "pinned", "toggle"] {
+            let input = format!(
+                "[sidebar]\nmode = \"{mode}\"\n\n[terminal]\nblock_dividers = false\n"
+            );
+            let loaded = load_from_bytes(input.as_bytes()).unwrap();
+            assert_eq!(loaded.config.sidebar.mode, mode);
+            assert!(!loaded.config.terminal.block_dividers);
+            assert!(loaded.warnings.is_empty(), "mode {mode} warned: {:?}", loaded.warnings);
+        }
     }
 }

@@ -76,15 +76,25 @@ pub fn build_endpoint_url(provider: &str, base_url: &str) -> AppResult<String> {
     }
 }
 
-fn escape_fence_tags(s: &str) -> String {
+pub(crate) fn escape_fence_tags(s: &str, closing_tag: &str) -> String {
+    if closing_tag.is_empty() {
+        return s.to_string();
+    }
     let mut out = String::with_capacity(s.len());
     let lower = s.to_ascii_lowercase();
-    let needle = "</terminal_session";
+    let needle = closing_tag.to_ascii_lowercase();
+    let escaped = if let Some(rest) = closing_tag.strip_prefix("</") {
+        format!("<\\/{rest}")
+    } else if let Some(rest) = closing_tag.strip_prefix("[/") {
+        format!("[\\/{rest}")
+    } else {
+        closing_tag.replace('/', "\\/")
+    };
     let mut i = 0;
-    while let Some(rel) = lower[i..].find(needle) {
+    while let Some(rel) = lower[i..].find(&needle) {
         let pos = i + rel;
         out.push_str(&s[i..pos]);
-        out.push_str("<\\/terminal_session");
+        out.push_str(&escaped);
         i = pos + needle.len();
     }
     out.push_str(&s[i..]);
@@ -158,8 +168,8 @@ pub fn fence_untrusted_blocks(
             "[done]".to_string()
         };
 
-        let escaped_cmd = escape_fence_tags(&clean_cmd);
-        let escaped_out = escape_fence_tags(&clean_out);
+        let escaped_cmd = escape_fence_tags(&clean_cmd, "</terminal_session");
+        let escaped_out = escape_fence_tags(&clean_out, "</terminal_session");
         let header = if escaped_cmd.is_empty() {
             format!("--- block {} {status} ---\n", idx + 1)
         } else {
@@ -189,31 +199,155 @@ pub fn build_request_body(
     config: &AiConfig,
     system_prompt: &str,
     user_prompt: &str,
+    stream: bool,
+    temperature: Option<f32>,
+    max_tokens: u32,
 ) -> AppResult<Value> {
-    match config.provider.as_str() {
-        "openai_compat" => Ok(json!({
+    let mut body = match config.provider.as_str() {
+        "openai_compat" => json!({
             "model": config.model,
-            "stream": true,
-            "max_tokens": config.max_output_tokens,
+            "stream": stream,
+            "max_tokens": max_tokens,
             "messages": [
                 { "role": "system", "content": system_prompt },
                 { "role": "user", "content": user_prompt },
             ]
-        })),
-        "anthropic" => Ok(json!({
+        }),
+        "anthropic" => json!({
             "model": config.model,
-            "stream": true,
-            "max_tokens": config.max_output_tokens,
+            "stream": stream,
+            "max_tokens": max_tokens,
             "system": system_prompt,
             "messages": [
                 { "role": "user", "content": user_prompt },
             ]
-        })),
+        }),
+        other => {
+            return Err(AppError::new(
+                "unsupported_provider",
+                format!("Unsupported AI provider wire format: {other}"),
+            ));
+        }
+    };
+    if let Some(temp) = temperature {
+        body["temperature"] = json!(temp);
+    }
+    Ok(body)
+}
+
+pub fn extract_completion_text(provider: &str, json: &Value) -> AppResult<String> {
+    match provider {
+        "openai_compat" => json
+            .get("choices")
+            .and_then(|c| c.get(0))
+            .and_then(|c| c.get("message"))
+            .and_then(|m| m.get("content"))
+            .and_then(Value::as_str)
+            .map(ToString::to_string)
+            .ok_or_else(|| {
+                AppError::new("ai_parse_error", "Model returned an unparseable response")
+            }),
+        "anthropic" => {
+            let Some(parts) = json.get("content").and_then(Value::as_array) else {
+                return Err(AppError::new(
+                    "ai_parse_error",
+                    "Model returned an unparseable response",
+                ));
+            };
+            let mut out = String::new();
+            for part in parts {
+                if let Some(text) = part.get("text").and_then(Value::as_str) {
+                    out.push_str(text);
+                }
+            }
+            if out.is_empty() {
+                Err(AppError::new(
+                    "ai_parse_error",
+                    "Model returned an unparseable response",
+                ))
+            } else {
+                Ok(out)
+            }
+        }
         other => Err(AppError::new(
             "unsupported_provider",
             format!("Unsupported AI provider wire format: {other}"),
         )),
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn complete_chat(
+    client: &reqwest::Client,
+    config: &AiConfig,
+    api_key: Option<&str>,
+    system_prompt: &str,
+    user_prompt: &str,
+    max_tokens: u32,
+    temperature: f32,
+    timeout: Duration,
+) -> AppResult<String> {
+    let endpoint = build_endpoint_url(&config.provider, &config.base_url)?;
+    let body = build_request_body(
+        config,
+        system_prompt,
+        user_prompt,
+        false,
+        Some(temperature),
+        max_tokens,
+    )?;
+    let body_bytes =
+        serde_json::to_vec(&body).map_err(|e| AppError::new("serialize_error", e.to_string()))?;
+
+    let mut req = client
+        .post(&endpoint)
+        .header("content-type", "application/json")
+        .header("accept", "application/json")
+        .body(body_bytes);
+
+    match config.provider.as_str() {
+        "openai_compat" => {
+            if let Some(key) = api_key.filter(|k| !k.is_empty()) {
+                req = req.header("authorization", format!("Bearer {key}"));
+            }
+        }
+        "anthropic" => {
+            let Some(key) = api_key.filter(|k| !k.is_empty()) else {
+                return Err(AppError::new(
+                    "missing_api_key",
+                    "No Anthropic API key configured in OS Keychain.",
+                ));
+            };
+            req = req
+                .header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01");
+        }
+        _ => {}
+    }
+
+    let resp = tokio::time::timeout(timeout, req.send())
+        .await
+        .map_err(|_| AppError::new("ai_timeout", "AI request timed out waiting for response."))?
+        .map_err(|e| AppError::new("ai_network_error", e.to_string()))?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let detail = resp.text().await.unwrap_or_default();
+        let snippet: String = detail.chars().take(240).collect();
+        return Err(AppError::new(
+            "ai_http_error",
+            format!("HTTP {}: {}", status.as_u16(), snippet.trim()),
+        ));
+    }
+
+    let text = tokio::time::timeout(timeout, resp.text())
+        .await
+        .map_err(|_| AppError::new("ai_timeout", "AI request timed out waiting for response."))?
+        .map_err(|e| AppError::new("ai_network_error", e.to_string()))?;
+
+    let parsed: Value = serde_json::from_str(&text)
+        .map_err(|_| AppError::new("ai_parse_error", "Model returned an unparseable response"))?;
+    extract_completion_text(&config.provider, &parsed)
 }
 
 pub fn parse_sse_line(provider: &str, line: &str) -> SseEvent {
@@ -294,7 +428,14 @@ pub async fn stream_summary(
         config.redact_secrets,
     );
 
-    let body = match build_request_body(&config, SYSTEM_PROMPT, &fenced.prompt) {
+    let body = match build_request_body(
+        &config,
+        SYSTEM_PROMPT,
+        &fenced.prompt,
+        true,
+        None,
+        config.max_output_tokens,
+    ) {
         Ok(val) => val,
         Err(err) => {
             let _ = on_event.send(SummaryEvent::Error {
@@ -528,10 +669,17 @@ mod tests {
     #[test]
     fn builds_request_bodies_for_both_wire_formats() {
         let oai_cfg = AiConfig::default();
-        let oai_body = build_request_body(&oai_cfg, "sys", "usr").unwrap();
+        let oai_body = build_request_body(&oai_cfg, "sys", "usr", true, None, 400).unwrap();
         assert_eq!(oai_body["stream"], true);
+        assert_eq!(oai_body["max_tokens"], 400);
         assert_eq!(oai_body["messages"][0]["role"], "system");
         assert_eq!(oai_body["messages"][1]["role"], "user");
+
+        let oai_non_stream =
+            build_request_body(&oai_cfg, "sys", "usr", false, Some(0.1), 1024).unwrap();
+        assert_eq!(oai_non_stream["stream"], false);
+        assert_eq!(oai_non_stream["max_tokens"], 1024);
+        assert!((oai_non_stream["temperature"].as_f64().unwrap() - 0.1).abs() < 1e-4);
 
         let ant_cfg = AiConfig {
             provider: "anthropic".to_string(),
@@ -539,10 +687,106 @@ mod tests {
             model: "claude-sonnet-4-5".to_string(),
             ..AiConfig::default()
         };
-        let ant_body = build_request_body(&ant_cfg, "sys", "usr").unwrap();
-        assert_eq!(ant_body["stream"], true);
+        let ant_body = build_request_body(&ant_cfg, "sys", "usr", false, Some(0.1), 1024).unwrap();
+        assert_eq!(ant_body["stream"], false);
+        assert_eq!(ant_body["max_tokens"], 1024);
         assert_eq!(ant_body["system"], "sys");
         assert_eq!(ant_body["messages"][0]["role"], "user");
+    }
+
+    #[test]
+    fn extracts_non_stream_response_text_for_both_providers() {
+        let oai = json!({"choices": [{"message": {"content": "{\"command\":\"ls\"}"}}]});
+        assert_eq!(
+            extract_completion_text("openai_compat", &oai).unwrap(),
+            "{\"command\":\"ls\"}"
+        );
+
+        let ant = json!({
+            "content": [
+                {"type": "text", "text": "Part 1 "},
+                {"type": "text", "text": "Part 2"}
+            ]
+        });
+        assert_eq!(extract_completion_text("anthropic", &ant).unwrap(), "Part 1 Part 2");
+
+        let bad = json!({"unexpected": true});
+        assert_eq!(
+            extract_completion_text("openai_compat", &bad).unwrap_err().code,
+            "ai_parse_error"
+        );
+    }
+
+    #[test]
+    fn escapes_arbitrary_closing_fence_tags_case_insensitively() {
+        let escaped = escape_fence_tags(
+            "hi [/UNTRUSTED_ENVIRONMENT_DATA] and [/untrusted_environment_data]",
+            "[/UNTRUSTED_ENVIRONMENT_DATA]",
+        );
+        assert!(!escaped.contains("[/UNTRUSTED_ENVIRONMENT_DATA]"));
+        assert!(!escaped.contains("[/untrusted_environment_data]"));
+    }
+
+    #[test]
+    fn complete_chat_handles_mock_http_and_missing_anthropic_key() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            let ant_cfg = AiConfig {
+                provider: "anthropic".to_string(),
+                base_url: "http://127.0.0.1:9".to_string(),
+                ..AiConfig::default()
+            };
+            let err = complete_chat(
+                &client,
+                &ant_cfg,
+                None,
+                "sys",
+                "usr",
+                1024,
+                0.1,
+                Duration::from_secs(2),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.code, "missing_api_key");
+
+            // Local mock HTTP server returning OpenAI-compatible JSON.
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                use tokio::io::{AsyncReadExt, AsyncWriteExt};
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let mut buf = [0u8; 4096];
+                let _ = sock.read(&mut buf).await;
+                let body = r#"{"choices":[{"message":{"content":"hello from mock"}}]}"#;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(resp.as_bytes()).await;
+            });
+
+            let oai_cfg = AiConfig {
+                provider: "openai_compat".to_string(),
+                base_url: format!("http://{addr}/v1"),
+                ..AiConfig::default()
+            };
+            let text = complete_chat(
+                &client,
+                &oai_cfg,
+                None,
+                "sys",
+                "usr",
+                1024,
+                0.1,
+                Duration::from_secs(5),
+            )
+            .await
+            .unwrap();
+            assert_eq!(text, "hello from mock");
+            let _ = server.await;
+        });
     }
 
     #[test]

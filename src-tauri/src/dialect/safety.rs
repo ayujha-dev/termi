@@ -121,116 +121,134 @@ fn classify_segment(seg: &str, depth: usize) -> SafetyLevel {
     SafetyLevel::max_of(posix_level, classify_tokens(&ps_toks, depth))
 }
 
+/// Unwraps up to 5 layers of leading env assignments and transparent wrapper
+/// commands (`sudo`, `doas`, `command`, `exec`, `nohup`, `builtin`, `env`,
+/// `nice`, `timeout`, `xargs`), returning the inner command slice and the
+/// wrapper names encountered in order.
+pub(crate) fn unwrap_wrappers(tokens: &[Token]) -> (&[Token], Vec<&'static str>) {
+    let mut cur = tokens;
+    let mut wrappers = Vec::new();
+    for _ in 0..5 {
+        let mut idx = 0;
+        while idx < cur.len() && is_env_assignment(&cur[idx].value) {
+            idx += 1;
+        }
+        cur = &cur[idx..];
+        let Some(first) = cur.first() else {
+            break;
+        };
+        let base_full = command_basename(&first.value).to_ascii_lowercase();
+        let base = base_full.strip_suffix(".exe").unwrap_or(&base_full);
+        let rest = &cur[1..];
+        let (wrapper_name, skip) = match base {
+            "sudo" => ("sudo", skip_wrapper_flags("sudo", rest)),
+            "doas" => ("doas", skip_wrapper_flags("doas", rest)),
+            "command" => ("command", skip_wrapper_flags("command", rest)),
+            "exec" => ("exec", skip_wrapper_flags("exec", rest)),
+            "nohup" => ("nohup", skip_wrapper_flags("nohup", rest)),
+            "builtin" => ("builtin", skip_wrapper_flags("builtin", rest)),
+            "env" => {
+                let mut j = 0;
+                while j < rest.len() {
+                    let v = &rest[j].value;
+                    if v == "--" {
+                        j += 1;
+                        break;
+                    } else if v == "-u" || v == "-C" || v == "-S" {
+                        j += 2;
+                    } else if v.starts_with('-') || is_env_assignment(v) {
+                        j += 1;
+                    } else {
+                        break;
+                    }
+                }
+                ("env", j)
+            }
+            "nice" => {
+                let mut j = 0;
+                while j < rest.len() {
+                    let v = &rest[j].value;
+                    if v == "-n" {
+                        j += 2;
+                    } else if v.starts_with('-') {
+                        j += 1;
+                    } else {
+                        break;
+                    }
+                }
+                ("nice", j)
+            }
+            "timeout" => {
+                let mut j = 0;
+                while j < rest.len() {
+                    let v = &rest[j].value;
+                    if v == "-k" || v == "-s" || v == "--kill-after" || v == "--signal" {
+                        j += 2;
+                    } else if v.starts_with('-') {
+                        j += 1;
+                    } else {
+                        j += 1;
+                        break;
+                    }
+                }
+                ("timeout", j)
+            }
+            "xargs" => {
+                let mut j = 0;
+                while j < rest.len() {
+                    let v = &rest[j].value;
+                    if matches!(v.as_str(), "-I" | "-n" | "-L" | "-P" | "-d" | "-E" | "-s") {
+                        j += 2;
+                    } else if v.starts_with('-') {
+                        j += 1;
+                    } else {
+                        break;
+                    }
+                }
+                ("xargs", j)
+            }
+            _ => break,
+        };
+        wrappers.push(wrapper_name);
+        if skip < rest.len() {
+            cur = &rest[skip..];
+        } else {
+            cur = &[];
+            break;
+        }
+    }
+    (cur, wrappers)
+}
+
 fn classify_tokens(tokens: &[Token], depth: usize) -> SafetyLevel {
-    if tokens.is_empty() {
-        return SafetyLevel::Safe;
+    let (inner, wrappers) = unwrap_wrappers(tokens);
+    let effective_depth = depth + wrappers.len();
+    if effective_depth >= MAX_RECURSION_DEPTH {
+        return SafetyLevel::Destructive;
+    }
+    if inner.is_empty() {
+        return if wrappers.last() == Some(&"xargs") {
+            SafetyLevel::Mutating
+        } else {
+            SafetyLevel::Safe
+        };
     }
 
-    // Skip leading POSIX env assignments `FOO=bar cmd ...`.
-    let mut idx = 0;
-    while idx < tokens.len() && is_env_assignment(&tokens[idx].value) {
-        idx += 1;
-    }
-    if idx >= tokens.len() {
-        return SafetyLevel::Safe;
-    }
-
-    let first_raw = &tokens[idx].value;
+    let first_raw = &inner[0].value;
     let base_full = command_basename(first_raw).to_ascii_lowercase();
     let base = base_full.strip_suffix(".exe").unwrap_or(&base_full);
-    let rest = &tokens[idx + 1..];
+    let rest = &inner[1..];
 
-    // Transparent wrappers: unwrap and recurse on the wrapped command.
     match base {
-        "sudo" | "doas" | "command" | "exec" | "nohup" | "builtin" => {
-            let skip = skip_wrapper_flags(base, rest);
-            if skip < rest.len() {
-                return classify_tokens(&rest[skip..], depth + 1);
-            }
-            return SafetyLevel::Safe;
-        }
-        "env" => {
-            let mut j = 0;
-            while j < rest.len() {
-                let v = &rest[j].value;
-                if v == "--" {
-                    j += 1;
-                    break;
-                } else if v == "-u" || v == "-C" || v == "-S" {
-                    j += 2;
-                } else if v.starts_with('-') || is_env_assignment(v) {
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
-            if j < rest.len() {
-                return classify_tokens(&rest[j..], depth + 1);
-            }
-            return SafetyLevel::Safe;
-        }
-        "nice" => {
-            let mut j = 0;
-            while j < rest.len() {
-                let v = &rest[j].value;
-                if v == "-n" {
-                    j += 2;
-                } else if v.starts_with('-') {
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
-            if j < rest.len() {
-                return classify_tokens(&rest[j..], depth + 1);
-            }
-            return SafetyLevel::Safe;
-        }
-        "timeout" => {
-            let mut j = 0;
-            while j < rest.len() {
-                let v = &rest[j].value;
-                if v == "-k" || v == "-s" || v == "--kill-after" || v == "--signal" {
-                    j += 2;
-                } else if v.starts_with('-') {
-                    j += 1;
-                } else {
-                    // Skip the duration argument.
-                    j += 1;
-                    break;
-                }
-            }
-            if j < rest.len() {
-                return classify_tokens(&rest[j..], depth + 1);
-            }
-            return SafetyLevel::Safe;
-        }
-        "xargs" => {
-            let mut j = 0;
-            while j < rest.len() {
-                let v = &rest[j].value;
-                if matches!(v.as_str(), "-I" | "-n" | "-L" | "-P" | "-d" | "-E" | "-s") {
-                    j += 2;
-                } else if v.starts_with('-') {
-                    j += 1;
-                } else {
-                    break;
-                }
-            }
-            if j < rest.len() {
-                return classify_tokens(&rest[j..], depth + 1);
-            }
-            return SafetyLevel::Mutating;
-        }
         "find" => {
-            return classify_find(rest, depth);
+            return classify_find(rest, effective_depth);
         }
         // Shell invocations with -c / -ec / -EncodedCommand / -Command.
         "sh" | "bash" | "zsh" | "dash" | "ksh" => {
-            return classify_posix_shell(rest, depth);
+            return classify_posix_shell(rest, effective_depth);
         }
         "pwsh" | "powershell" => {
-            return classify_powershell(rest, depth);
+            return classify_powershell(rest, effective_depth);
         }
         // Opaque eval / interpreter execution.
         "eval" | "iex" | "invoke-expression" => return SafetyLevel::Destructive,
@@ -551,5 +569,18 @@ mod tests {
             "Remove-Item -Recurse -Force .",
         );
         assert_eq!(final_s2, SafetyLevel::Destructive);
+    }
+
+    #[test]
+    fn unwrap_wrappers_strips_prefixes_and_tracks_wrappers() {
+        let toks = tokenize("sudo -u root env FOO=1 timeout 5 /bin/rm -rf /tmp/x", false);
+        let (inner, wrappers) = unwrap_wrappers(&toks);
+        assert_eq!(inner[0].value, "/bin/rm");
+        assert_eq!(wrappers, vec!["sudo", "env", "timeout"]);
+
+        let plain = tokenize("git status", false);
+        let (plain_inner, plain_wrappers) = unwrap_wrappers(&plain);
+        assert_eq!(plain_inner[0].value, "git");
+        assert!(plain_wrappers.is_empty());
     }
 }

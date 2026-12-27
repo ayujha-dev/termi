@@ -2,16 +2,22 @@ use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
 
+use crate::ai::command::{
+    explain_block as run_explain_block, suggest_command as run_suggest_command, CommandSuggestion,
+    ExplainBlockRequest, ExplainResult, SuggestCommandRequest,
+};
 use crate::ai::keyring as ai_keyring;
-use crate::ai::{AiManager, SummaryBlock, SummaryEvent};
+use crate::ai::{AiManager, AiRequestKind, SummaryBlock, SummaryEvent};
 use crate::config::{AppConfig, ConfigManager, ConfigResponse};
 use crate::dialect::{ConfirmDecision, DialectManager};
 use crate::error::{AppError, AppResult};
 use crate::git::watcher::GitWatcherPool;
 use crate::git::{
-    git_fetch as run_git_fetch, git_pull as run_git_pull,
+    git_fetch as run_git_fetch, git_list_branches as run_git_list_branches,
+    git_pull as run_git_pull, git_remote_web_info as run_git_remote_web_info,
+    git_switch_branch as run_git_switch_branch,
     open_conflicts_in_editor as run_open_conflicts_in_editor, resolve_editor_command,
-    GitActionResult, GitDriftResult, GitManager, GitStatus,
+    BranchInfo, GitActionResult, GitDriftResult, GitManager, GitStatus, RemoteWebInfo,
 };
 use crate::launchers::{detect_launchers as detect_os_launchers, LauncherInfo};
 use crate::pty::vt_parser::PromptState;
@@ -312,6 +318,43 @@ pub async fn git_push(app: AppHandle, cwd: String) -> AppResult<GitActionResult>
 }
 
 #[tauri::command]
+pub async fn git_list_branches(app: AppHandle, cwd: String) -> AppResult<Vec<BranchInfo>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let cfg = app.state::<ConfigManager>().get().config.git;
+        run_git_list_branches(std::path::Path::new(&cwd), &cfg)
+    })
+    .await
+    .map_err(|e| AppError::new("task_join_error", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn git_switch_branch(
+    app: AppHandle,
+    cwd: String,
+    branch: String,
+) -> AppResult<GitActionResult> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let cfg = app.state::<ConfigManager>().get().config.git;
+        run_git_switch_branch(std::path::Path::new(&cwd), &branch, &cfg)
+    })
+    .await
+    .map_err(|e| AppError::new("task_join_error", e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn git_remote_web_info(
+    app: AppHandle,
+    cwd: String,
+) -> AppResult<Option<RemoteWebInfo>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let cfg = app.state::<ConfigManager>().get().config.git;
+        run_git_remote_web_info(std::path::Path::new(&cwd), &cfg)
+    })
+    .await
+    .map_err(|e| AppError::new("task_join_error", e.to_string()))?
+}
+
+#[tauri::command]
 pub async fn open_conflicts_in_editor(
     app: AppHandle,
     cwd: String,
@@ -394,8 +437,48 @@ pub async fn summarize_session(
 }
 
 #[tauri::command]
+pub async fn suggest_command(
+    app: AppHandle,
+    req: SuggestCommandRequest,
+) -> AppResult<CommandSuggestion> {
+    let config = app.state::<ConfigManager>().get().config.ai;
+    let provider = config.provider.clone();
+    let api_key = tokio::task::spawn_blocking(move || ai_keyring::get_api_key(&provider))
+        .await
+        .map_err(|e| AppError::new("task_join_error", e.to_string()))?
+        .unwrap_or(None);
+
+    run_suggest_command(app.state::<AiManager>().inner(), config, api_key, req).await
+}
+
+#[tauri::command]
+pub async fn explain_block(
+    app: AppHandle,
+    req: ExplainBlockRequest,
+) -> AppResult<ExplainResult> {
+    let config = app.state::<ConfigManager>().get().config.ai;
+    let provider = config.provider.clone();
+    let api_key = tokio::task::spawn_blocking(move || ai_keyring::get_api_key(&provider))
+        .await
+        .map_err(|e| AppError::new("task_join_error", e.to_string()))?
+        .unwrap_or(None);
+
+    run_explain_block(app.state::<AiManager>().inner(), config, api_key, req).await
+}
+
+#[tauri::command]
+pub fn cancel_ai_request(
+    ai: State<'_, AiManager>,
+    kind: AiRequestKind,
+    request_id: String,
+) -> AppResult<()> {
+    let _ = ai.cancel(&kind.key(&request_id));
+    Ok(())
+}
+
+#[tauri::command]
 pub fn cancel_summary(ai: State<'_, AiManager>, summary_id: String) -> AppResult<()> {
-    let _ = ai.cancel_summary(&summary_id);
+    let _ = ai.cancel(&AiRequestKind::Summary.key(&summary_id));
     Ok(())
 }
 

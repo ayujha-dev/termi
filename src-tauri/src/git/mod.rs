@@ -9,6 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
+use url::Url;
 
 use crate::config::GitConfig;
 use crate::error::{AppError, AppResult};
@@ -95,6 +96,24 @@ pub struct GitActionResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stderr_tail: Option<String>,
     pub conflicted_files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchInfo {
+    pub name: String,
+    pub is_current: bool,
+    pub upstream: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWebInfo {
+    pub remote: String,
+    pub remote_url: String,
+    pub host: Option<String>,
+    pub repo_url: Option<String>,
+    pub new_pr_url: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -349,6 +368,319 @@ impl GitManager {
                 conflicted_files: Vec::new(),
             })
         }
+    }
+}
+
+pub fn git_list_branches(cwd: &Path, cfg: &GitConfig) -> AppResult<Vec<BranchInfo>> {
+    let Some(repo) = resolve_repo_dirs(cwd, cfg.status_timeout_secs)? else {
+        return Ok(Vec::new());
+    };
+    let out = run_git(
+        &repo.repo_root,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname:short)%09%(HEAD)%09%(upstream:short)",
+            "refs/heads",
+        ],
+        cfg.status_timeout_secs,
+        true,
+    )?;
+    if out.status_code != Some(0) {
+        return Err(AppError::new(
+            "git_branch_list_error",
+            stderr_tail(&out.stderr).unwrap_or_else(|| "Failed to list branches".to_string()),
+        ));
+    }
+    Ok(parse_branch_list(&out.stdout))
+}
+
+pub fn parse_branch_list(stdout: &str) -> Vec<BranchInfo> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\t');
+            let name = parts.next()?.trim();
+            if name.is_empty() || name.ends_with("/HEAD") {
+                return None;
+            }
+            let head_marker = parts.next().unwrap_or("").trim();
+            let upstream = parts
+                .next()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            Some(BranchInfo {
+                name: name.to_string(),
+                is_current: head_marker == "*",
+                upstream,
+            })
+        })
+        .take(50)
+        .collect()
+}
+
+pub fn git_switch_branch(cwd: &Path, branch: &str, cfg: &GitConfig) -> AppResult<GitActionResult> {
+    let Some(repo) = resolve_repo_dirs(cwd, cfg.status_timeout_secs)? else {
+        return Ok(GitActionResult {
+            ok: false,
+            action: "switch".to_string(),
+            drift_detected: false,
+            auth_required: false,
+            message: "Not a git repository".to_string(),
+            stderr_tail: None,
+            conflicted_files: Vec::new(),
+        });
+    };
+
+    if branch.is_empty() || branch.starts_with('-') {
+        return Err(AppError::new(
+            "git_unknown_branch",
+            format!("Invalid or unknown local branch: {branch}"),
+        ));
+    }
+
+    let local_refs = run_git(
+        &repo.repo_root,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+        cfg.status_timeout_secs,
+        true,
+    )?;
+    if local_refs.status_code != Some(0) {
+        return Err(AppError::new(
+            "git_branch_list_error",
+            stderr_tail(&local_refs.stderr)
+                .unwrap_or_else(|| "Failed to verify local branches".to_string()),
+        ));
+    }
+    let exists = local_refs.stdout.lines().any(|line| line.trim() == branch);
+    if !exists {
+        return Err(AppError::new(
+            "git_unknown_branch",
+            format!("Local branch not found: {branch}"),
+        ));
+    }
+
+    if let Some(status) = get_status(&repo.repo_root, cfg.status_timeout_secs)? {
+        if status.staged + status.unstaged + status.conflicted > 0 {
+            return Ok(GitActionResult {
+                ok: false,
+                action: "switch".to_string(),
+                drift_detected: false,
+                auth_required: false,
+                message: "Commit or stash changes before switching branches".to_string(),
+                stderr_tail: None,
+                conflicted_files: status.conflicted_files,
+            });
+        }
+    }
+
+    // No `--` before <branch>: `git switch` rejects pathspec `--`, and
+    // `git checkout -- <name>` treats <name> as a file path. Safety comes
+    // from exact `refs/heads` membership + `!branch.starts_with('-')`.
+    let mut out = run_git(
+        &repo.repo_root,
+        &["switch", "--no-guess", branch],
+        cfg.status_timeout_secs,
+        false,
+    )?;
+    if out.status_code != Some(0) && out.stderr.contains("is not a git command") {
+        out = run_git(
+            &repo.repo_root,
+            &["checkout", branch],
+            cfg.status_timeout_secs,
+            false,
+        )?;
+    }
+
+    if out.status_code == Some(0) {
+        Ok(GitActionResult {
+            ok: true,
+            action: "switch".to_string(),
+            drift_detected: false,
+            auth_required: false,
+            message: format!("Switched to {branch}"),
+            stderr_tail: stderr_tail(&out.stderr),
+            conflicted_files: Vec::new(),
+        })
+    } else {
+        Ok(GitActionResult {
+            ok: false,
+            action: "switch".to_string(),
+            drift_detected: false,
+            auth_required: false,
+            message: format!("Failed to switch to {branch}"),
+            stderr_tail: stderr_tail(&out.stderr),
+            conflicted_files: Vec::new(),
+        })
+    }
+}
+
+pub fn git_remote_web_info(cwd: &Path, cfg: &GitConfig) -> AppResult<Option<RemoteWebInfo>> {
+    let Some(repo) = resolve_repo_dirs(cwd, cfg.status_timeout_secs)? else {
+        return Ok(None);
+    };
+
+    let remotes_out = run_git(&repo.repo_root, &["remote"], cfg.status_timeout_secs, true)?;
+    if remotes_out.status_code != Some(0) {
+        return Ok(None);
+    }
+    let remotes: Vec<&str> = remotes_out
+        .stdout
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    if remotes.is_empty() {
+        return Ok(None);
+    }
+    let remote = if remotes.contains(&"origin") {
+        "origin"
+    } else {
+        remotes[0]
+    };
+
+    let url_out = run_git(
+        &repo.repo_root,
+        &["remote", "get-url", remote],
+        cfg.status_timeout_secs,
+        true,
+    )?;
+    if url_out.status_code != Some(0) {
+        return Ok(None);
+    }
+    let raw_url = url_out.stdout.trim();
+    if raw_url.is_empty() {
+        return Ok(None);
+    }
+
+    let branch = get_status(&repo.repo_root, cfg.status_timeout_secs)
+        .ok()
+        .flatten()
+        .and_then(|s| s.branch);
+
+    Ok(Some(build_remote_web_info(
+        remote,
+        raw_url,
+        branch.as_deref(),
+    )))
+}
+
+fn percent_encode_branch_segments(branch: &str) -> String {
+    branch
+        .split('/')
+        .map(|seg| {
+            let mut out = String::with_capacity(seg.len());
+            for b in seg.bytes() {
+                if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                    out.push(b as char);
+                } else {
+                    out.push_str(&format!("%{b:02X}"));
+                }
+            }
+            out
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn strip_url_userinfo(raw: &str) -> String {
+    if let Ok(mut parsed) = Url::parse(raw) {
+        if !parsed.username().is_empty() || parsed.password().is_some() {
+            let _ = parsed.set_username("");
+            let _ = parsed.set_password(None);
+            return parsed.to_string();
+        }
+        return parsed.to_string();
+    }
+    raw.to_string()
+}
+
+pub fn build_remote_web_info(
+    remote: &str,
+    raw_url: &str,
+    branch: Option<&str>,
+) -> RemoteWebInfo {
+    let trimmed = raw_url.trim();
+    let sanitized_remote_url = strip_url_userinfo(trimmed);
+
+    let (host, repo_path): (Option<String>, Option<String>) = if let Ok(parsed) = Url::parse(trimmed)
+    {
+        match parsed.scheme() {
+            "https" | "http" | "ssh" | "git" => {
+                let h = parsed.host_str().map(|s| s.to_ascii_lowercase());
+                let p = parsed
+                    .path()
+                    .trim_matches('/')
+                    .strip_suffix(".git")
+                    .unwrap_or_else(|| parsed.path().trim_matches('/'))
+                    .to_string();
+                (h, if p.is_empty() { None } else { Some(p) })
+            }
+            _ => (None, None),
+        }
+    } else if let Some(rest) = trimmed.split_once('@').map(|(_, r)| r).or(Some(trimmed)) {
+        // scp-like: git@host:owner/repo.git
+        if let Some((h, path)) = rest.split_once(':') {
+            if !h.is_empty() && !h.contains('/') {
+                let clean = path
+                    .trim_matches('/')
+                    .strip_suffix(".git")
+                    .unwrap_or_else(|| path.trim_matches('/'))
+                    .to_string();
+                (
+                    Some(h.to_ascii_lowercase()),
+                    if clean.is_empty() { None } else { Some(clean) },
+                )
+            } else {
+                (None, None)
+            }
+        } else {
+            (None, None)
+        }
+    } else {
+        (None, None)
+    };
+
+    let (repo_url, new_pr_url) = match (host.as_deref(), repo_path.as_deref()) {
+        (Some(h), Some(path)) => {
+            let is_github = h == "github.com";
+            let is_gitlab = h == "gitlab.com" || h.starts_with("gitlab.");
+            if !is_github && !is_gitlab {
+                (None, None)
+            } else {
+                let candidate = format!("https://{h}/{path}");
+                let valid_repo = Url::parse(&candidate)
+                    .ok()
+                    .filter(|u| u.scheme() == "https")
+                    .map(|u| u.to_string().trim_end_matches('/').to_string());
+                let pr_url = match (valid_repo.as_deref(), branch) {
+                    (Some(base), Some(b)) if !b.is_empty() => {
+                        let enc = percent_encode_branch_segments(b);
+                        let raw_pr = if is_github {
+                            format!("{base}/compare/{enc}?expand=1")
+                        } else {
+                            format!("{base}/-/merge_requests/new?merge_request[source_branch]={enc}")
+                        };
+                        Url::parse(&raw_pr)
+                            .ok()
+                            .filter(|u| u.scheme() == "https")
+                            .map(|_| raw_pr)
+                    }
+                    _ => None,
+                };
+                (valid_repo, pr_url)
+            }
+        }
+        _ => (None, None),
+    };
+
+    RemoteWebInfo {
+        remote: remote.to_string(),
+        remote_url: sanitized_remote_url,
+        host,
+        repo_url,
+        new_pr_url,
     }
 }
 
@@ -1149,5 +1481,119 @@ u UU N... 100644 100644 100644 100644 aaa bbb ccc path with spaces.txt
         if let Err(err) = res {
             assert_eq!(err.code, "editor_not_found");
         }
+    }
+
+    #[test]
+    fn parses_for_each_ref_branches_caps_at_50_and_skips_head() {
+        let mut raw = String::from("main\t*\torigin/main\norigin/HEAD\t \t\nfeature/a\t \t\n");
+        for i in 0..60 {
+            raw.push_str(&format!("branch-{i:02}\t \t\n"));
+        }
+        let parsed = parse_branch_list(&raw);
+        assert_eq!(parsed.len(), 50);
+        assert_eq!(parsed[0].name, "main");
+        assert!(parsed[0].is_current);
+        assert_eq!(parsed[0].upstream.as_deref(), Some("origin/main"));
+        assert!(!parsed.iter().any(|b| b.name.ends_with("/HEAD")));
+        assert_eq!(parsed[1].name, "feature/a");
+        assert!(!parsed[1].is_current);
+        assert_eq!(parsed[1].upstream, None);
+    }
+
+    #[test]
+    fn parses_remote_urls_strips_userinfo_and_builds_https_pr_links() {
+        let gh_https = build_remote_web_info(
+            "origin",
+            "https://user:s3cr3t@GitHub.com/acme/termi.git",
+            Some("feat/my branch"),
+        );
+        assert_eq!(gh_https.remote_url, "https://github.com/acme/termi.git");
+        assert_eq!(gh_https.host.as_deref(), Some("github.com"));
+        assert_eq!(
+            gh_https.repo_url.as_deref(),
+            Some("https://github.com/acme/termi")
+        );
+        assert_eq!(
+            gh_https.new_pr_url.as_deref(),
+            Some("https://github.com/acme/termi/compare/feat/my%20branch?expand=1")
+        );
+
+        let gh_scp = build_remote_web_info("origin", "git@github.com:acme/termi.git", Some("main"));
+        assert_eq!(
+            gh_scp.repo_url.as_deref(),
+            Some("https://github.com/acme/termi")
+        );
+        assert_eq!(
+            gh_scp.new_pr_url.as_deref(),
+            Some("https://github.com/acme/termi/compare/main?expand=1")
+        );
+
+        let gl_ssh = build_remote_web_info(
+            "origin",
+            "ssh://git@gitlab.corp.example:22/group/sub/proj.git",
+            Some("dev/fix"),
+        );
+        assert_eq!(gl_ssh.host.as_deref(), Some("gitlab.corp.example"));
+        assert_eq!(
+            gl_ssh.repo_url.as_deref(),
+            Some("https://gitlab.corp.example/group/sub/proj")
+        );
+        assert_eq!(
+            gl_ssh.new_pr_url.as_deref(),
+            Some("https://gitlab.corp.example/group/sub/proj/-/merge_requests/new?merge_request[source_branch]=dev/fix")
+        );
+
+        let not_gitlab = build_remote_web_info(
+            "origin",
+            "https://mygitlab.example.com/team/repo.git",
+            Some("main"),
+        );
+        assert_eq!(not_gitlab.host.as_deref(), Some("mygitlab.example.com"));
+        assert_eq!(not_gitlab.repo_url, None);
+        assert_eq!(not_gitlab.new_pr_url, None);
+
+        let http_only = build_remote_web_info("origin", "http://github.com/acme/termi.git", Some("main"));
+        assert_eq!(http_only.repo_url.as_deref(), Some("https://github.com/acme/termi"));
+        assert!(http_only.repo_url.as_deref().unwrap().starts_with("https://"));
+
+        let file_url = build_remote_web_info("origin", "file:///tmp/origin.git", Some("main"));
+        assert_eq!(file_url.repo_url, None);
+        assert_eq!(file_url.new_pr_url, None);
+    }
+
+    #[test]
+    fn list_switch_branches_allowlist_and_dirty_refusal_in_temp_repo() {
+        let base = unique_tmp_dir("branches");
+        init_repo_with_commit(&base);
+        git_ok(&base, &["branch", "topic"]);
+        let cfg = GitConfig::default();
+
+        // No remote configured -> Ok(None).
+        assert!(git_remote_web_info(&base, &cfg).unwrap().is_none());
+
+        let branches = git_list_branches(&base, &cfg).unwrap();
+        assert!(branches.iter().any(|b| b.name == "main" && b.is_current));
+        assert!(branches.iter().any(|b| b.name == "topic" && !b.is_current));
+
+        // Unknown and flag-like branch names are rejected.
+        let err_unknown = git_switch_branch(&base, "nonexistent", &cfg).unwrap_err();
+        assert_eq!(err_unknown.code, "git_unknown_branch");
+        let err_flag = git_switch_branch(&base, "--detach", &cfg).unwrap_err();
+        assert_eq!(err_flag.code, "git_unknown_branch");
+
+        // Dirty worktree is refused without force/auto-stash.
+        fs::write(base.join("README.md"), "dirty\n").unwrap();
+        let dirty = git_switch_branch(&base, "topic", &cfg).unwrap();
+        assert!(!dirty.ok);
+        assert!(dirty.message.contains("Commit or stash changes"));
+
+        // Clean worktree switches cleanly (no `--` before branch).
+        fs::write(base.join("README.md"), "hello\n").unwrap();
+        let switched = git_switch_branch(&base, "topic", &cfg).unwrap();
+        assert!(switched.ok, "switch failed: {}", switched.message);
+        let after = get_status(&base, 5).unwrap().unwrap();
+        assert_eq!(after.branch.as_deref(), Some("topic"));
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

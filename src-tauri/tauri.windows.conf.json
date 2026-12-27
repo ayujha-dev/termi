@@ -7,7 +7,10 @@
         "decorations": false,
         "shadow": true,
         "resizable": true,
-        "transparent": true
+        "transparent": true,
+        "windowEffects": {
+          "effects": ["mica"]
+        }
       }
     ]
   }

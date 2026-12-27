@@ -9,6 +9,11 @@ pub struct Token {
 /// Splits a command line into top-level pipeline/chain segments separated by
 /// unquoted `|`, `&&`, `||`, or `;`.
 pub fn split_segments(input: &str) -> Vec<String> {
+    split_segments_ext(input, false)
+}
+
+/// Like `split_segments`, with opt-in splitting on unquoted `\n` and single `&`.
+pub fn split_segments_ext(input: &str, split_newlines_and_bg: bool) -> Vec<String> {
     let mut segments = Vec::new();
     let mut current = String::new();
     let mut chars = input.chars().peekable();
@@ -53,6 +58,9 @@ pub fn split_segments(input: &str) -> Vec<String> {
             ';' => {
                 push_trimmed(&mut segments, &mut current);
             }
+            '\n' if split_newlines_and_bg => {
+                push_trimmed(&mut segments, &mut current);
+            }
             '|' => {
                 if chars.peek() == Some(&'|') {
                     chars.next();
@@ -62,6 +70,8 @@ pub fn split_segments(input: &str) -> Vec<String> {
             '&' => {
                 if chars.peek() == Some(&'&') {
                     chars.next();
+                    push_trimmed(&mut segments, &mut current);
+                } else if split_newlines_and_bg {
                     push_trimmed(&mut segments, &mut current);
                 } else {
                     current.push(c);
@@ -73,6 +83,40 @@ pub fn split_segments(input: &str) -> Vec<String> {
 
     push_trimmed(&mut segments, &mut current);
     segments
+}
+
+/// Returns `true` if `input` ends with an unclosed single or double quote.
+pub fn has_unbalanced_quotes(input: &str) -> bool {
+    let mut chars = input.chars();
+    let mut in_single = false;
+    let mut in_double = false;
+
+    while let Some(c) = chars.next() {
+        if in_single {
+            if c == '\'' {
+                in_single = false;
+            }
+            continue;
+        }
+        if in_double {
+            if c == '\\' {
+                let _ = chars.next();
+            } else if c == '"' {
+                in_double = false;
+            }
+            continue;
+        }
+        match c {
+            '\\' => {
+                let _ = chars.next();
+            }
+            '\'' => in_single = true,
+            '"' => in_double = true,
+            _ => {}
+        }
+    }
+
+    in_single || in_double
 }
 
 /// Splits a command line into segments while preserving the separators so
@@ -279,5 +323,25 @@ mod tests {
         assert_eq!(segs[0], r#"echo "a | b""#);
         assert_eq!(segs[1], "sh -c 'rm -rf /'");
         assert_eq!(segs[2], "ls");
+    }
+
+    #[test]
+    fn detects_unbalanced_quotes_and_opt_in_newline_or_bg_splitting() {
+        assert!(!has_unbalanced_quotes(r#"echo "hello world" 'ok'"#));
+        assert!(has_unbalanced_quotes(r#"echo "unterminated"#));
+        assert!(has_unbalanced_quotes("echo 'unterminated"));
+        assert!(!has_unbalanced_quotes(r#"echo \"escaped"#));
+
+        // Default split_segments keeps newline and single `&` intact.
+        let default_segs = split_segments("echo a\necho b & ls");
+        assert_eq!(default_segs.len(), 1);
+
+        // Opt-in split_segments_ext splits on unquoted `\n` and single `&`.
+        let ext_segs = split_segments_ext("echo a\necho b & ls", true);
+        assert_eq!(ext_segs, vec!["echo a", "echo b", "ls"]);
+
+        // Quoted newline/ampersand stays intact.
+        let quoted_ext = split_segments_ext("echo \"a\nb & c\" & pwd", true);
+        assert_eq!(quoted_ext, vec!["echo \"a\nb & c\"", "pwd"]);
     }
 }
