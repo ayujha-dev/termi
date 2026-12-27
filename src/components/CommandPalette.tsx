@@ -95,15 +95,21 @@ export function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-label="Command palette"
-        className="flex w-[min(460px,calc(100vw-32px))] flex-col overflow-hidden rounded-md border border-[var(--termi-border-strong)] text-[var(--termi-text)]"
-        style={{
-          backgroundColor: solidSurface
-            ? "var(--termi-chrome-solid)"
-            : "var(--termi-overlay-bg)",
-          backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-          WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-          boxShadow: "var(--termi-popover-shadow)",
-        }}
+        className="termi-popover-in flex w-[min(460px,calc(100vw-32px))] flex-col overflow-hidden rounded-md border border-[var(--termi-border-strong)] text-[var(--termi-text)]"
+        style={
+          {
+            "--termi-popover-origin": "top center",
+            backgroundColor: solidSurface
+              ? "var(--termi-chrome-solid)"
+              : "var(--termi-overlay-bg)",
+            backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+            backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+            WebkitBackdropFilter: solidSurface
+              ? "none"
+              : "var(--termi-glass-blur)",
+            boxShadow: "var(--termi-popover-shadow)",
+          } as React.CSSProperties
+        }
       >
         <input
           ref={inputRef}

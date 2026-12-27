@@ -1,6 +1,7 @@
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { IDecoration, IMarker, Terminal } from "@xterm/xterm";
 import type { PromptState, SummaryBlock } from "./ipc";
+import { createOscCoalescer, type FlushedPromptUpdate } from "./oscCoalesce";
 
 export interface DecodedOsc7 {
   path: string;
@@ -22,7 +23,9 @@ export interface BlockAskContext {
 
 export interface OscCallbacks {
   onCwd?: (update: DecodedOsc7) => void;
-  onPrompt?: (update: Osc133Update) => void;
+  onPrompt?: (update: FlushedPromptUpdate) => void;
+  /** Runs synchronously on OSC 133 for latency-sensitive prefix-inversion refs. */
+  onPromptSync?: (update: Osc133Update) => void;
   onAskOrb?: (ctx: BlockAskContext) => void;
 }
 
@@ -69,6 +72,7 @@ const MAX_MARKERS = 64;
 const COPY_CAP_BYTES = 64 * 1024;
 const ASK_ORB_CAP_BYTES = 4 * 1024;
 const utf8Encoder = new TextEncoder();
+const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
 
 function formatDuration(durationMs?: number): string | null {
   if (durationMs === undefined || durationMs < 50) return null;
@@ -100,8 +104,7 @@ function truncateTailBytes(text: string, maxBytes: number): string {
   if (maxBytes <= 0) return "";
   const encoded = utf8Encoder.encode(text);
   if (encoded.byteLength <= maxBytes) return text;
-  const decoder = new TextDecoder("utf-8", { fatal: false });
-  return decoder.decode(encoded.subarray(encoded.byteLength - maxBytes));
+  return utf8Decoder.decode(encoded.subarray(encoded.byteLength - maxBytes));
 }
 
 function normalizeOsc7Path(rawPath: string): string {
@@ -255,10 +258,11 @@ export function attachOscParser(
 
     b.decoration = decoration;
 
+    let mounted = false;
     const mountDom = (el: HTMLElement) => {
-      // Guard against duplicate mounting when onRender re-fires on scroll/resize.
-      if (el.dataset.termiMounted === "1") return;
-      el.dataset.termiMounted = "1";
+      // Build DOM once per decoration; onRender fires again on scroll/resize.
+      if (mounted) return;
+      mounted = true;
       el.classList.add("termi-block-row");
       b.metaEl = el;
 
@@ -385,10 +389,15 @@ export function attachOscParser(
     }
   };
 
+  const coalescer = createOscCoalescer({
+    onCwd: callbacks.onCwd,
+    onPrompt: callbacks.onPrompt,
+  });
+
   const osc7 = terminal.parser.registerOscHandler(7, (data) => {
     const decoded = decodeOsc7(data);
     if (decoded) {
-      callbacks.onCwd?.(decoded);
+      coalescer.pushCwd(decoded);
     }
     return true;
   });
@@ -436,7 +445,8 @@ export function attachOscParser(
           attachDecoration(current);
         }
       }
-      callbacks.onPrompt?.(update);
+      callbacks.onPromptSync?.(update);
+      coalescer.pushPrompt(update);
     }
     return true;
   });
@@ -500,6 +510,7 @@ export function attachOscParser(
     sliceLastBlocks,
     syncDecorations,
     dispose: () => {
+      coalescer.dispose();
       osc7.dispose();
       osc133.dispose();
       pendingPromptMarker?.dispose();

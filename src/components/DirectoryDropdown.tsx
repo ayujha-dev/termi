@@ -194,16 +194,21 @@ export function DirectoryDropdown({
       ref={panelRef}
       role="dialog"
       aria-label="Directory navigator"
-      className="termi-no-drag fixed top-[42px] z-50 w-[360px] max-w-[calc(100vw-20px)] overflow-hidden rounded-md border border-[var(--termi-border-strong)] text-[12px]"
-      style={{
-        [anchorAlign]: 10,
-        backgroundColor: solidSurface
-          ? "var(--termi-chrome-solid)"
-          : "var(--termi-overlay-bg)",
-        backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-        WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-        boxShadow: "var(--termi-popover-shadow)",
-      }}
+      className="termi-no-drag termi-popover-in fixed top-[42px] z-50 w-[360px] max-w-[calc(100vw-20px)] overflow-hidden rounded-md border border-[var(--termi-border-strong)] text-[12px]"
+      style={
+        {
+          [anchorAlign]: 10,
+          "--termi-popover-origin":
+            anchorAlign === "left" ? "top left" : "top right",
+          backgroundColor: solidSurface
+            ? "var(--termi-chrome-solid)"
+            : "var(--termi-overlay-bg)",
+          backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+          backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+          WebkitBackdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+          boxShadow: "var(--termi-popover-shadow)",
+        } as React.CSSProperties
+      }
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();

@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   clampRatio,
   useTabsStore,
@@ -14,7 +14,7 @@ interface SplitPaneViewProps {
   isSplit?: boolean;
 }
 
-export function SplitPaneView({
+export const SplitPaneView = memo(function SplitPaneView({
   tabId,
   node,
   activePaneId,
@@ -158,4 +158,4 @@ export function SplitPaneView({
       </div>
     </div>
   );
-}
+});

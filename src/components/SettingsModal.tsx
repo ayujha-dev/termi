@@ -188,15 +188,21 @@ export function SettingsModal({ open, onClose, onNotice }: SettingsModalProps) {
         role="dialog"
         aria-modal="true"
         aria-label="Settings"
-        className="flex h-[min(520px,calc(100vh-64px))] w-[min(640px,calc(100vw-32px))] flex-col overflow-hidden rounded-md border border-[var(--termi-border-strong)] text-[var(--termi-text)]"
-        style={{
-          backgroundColor: solidSurface
-            ? "var(--termi-chrome-solid)"
-            : "var(--termi-overlay-bg)",
-          backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-          WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-          boxShadow: "var(--termi-popover-shadow)",
-        }}
+        className="termi-popover-in flex h-[min(520px,calc(100vh-64px))] w-[min(640px,calc(100vw-32px))] flex-col overflow-hidden rounded-md border border-[var(--termi-border-strong)] text-[var(--termi-text)]"
+        style={
+          {
+            "--termi-popover-origin": "center",
+            backgroundColor: solidSurface
+              ? "var(--termi-chrome-solid)"
+              : "var(--termi-overlay-bg)",
+            backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+            backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+            WebkitBackdropFilter: solidSurface
+              ? "none"
+              : "var(--termi-glass-blur)",
+            boxShadow: "var(--termi-popover-shadow)",
+          } as React.CSSProperties
+        }
       >
         {/* Header */}
         <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b border-[var(--termi-border)] px-3.5">

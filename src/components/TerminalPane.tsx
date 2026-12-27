@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebglAddon } from "@xterm/addon-webgl";
@@ -18,6 +18,23 @@ import { useConfigStore } from "../stores/configStore";
 import { useOrbStore } from "../stores/orbStore";
 import { useTabsStore, type LeafPane } from "../stores/tabsStore";
 
+const MAX_LIVE_WEBGL_TERMINALS = 7;
+let liveWebglTerminals = 0;
+
+function acquireWebglSlot(): boolean {
+  if (liveWebglTerminals >= MAX_LIVE_WEBGL_TERMINALS) return false;
+  liveWebglTerminals += 1;
+  return true;
+}
+
+function releaseWebglSlot() {
+  liveWebglTerminals = Math.max(0, liveWebglTerminals - 1);
+}
+
+function isWindowVisible(): boolean {
+  return document.visibilityState === "visible" && document.hasFocus();
+}
+
 interface TerminalPaneProps {
   tabId: string;
   pane: LeafPane;
@@ -28,38 +45,60 @@ interface TerminalPaneProps {
 
 function buildXtermTheme(theme: "dark" | "light") {
   if (theme === "light") {
+    // Warm Alabaster light palette harmonized with frosted chrome.
     return {
       background: "rgba(0,0,0,0)",
-      foreground: "#18181b",
-      cursor: "#18181b",
-      selectionBackground: "rgba(24, 24, 27, 0.16)",
-      black: "#27272a",
-      red: "#dc2626",
-      green: "#16a34a",
-      yellow: "#ca8a04",
-      blue: "#2563eb",
-      magenta: "#9333ea",
-      cyan: "#0891b2",
-      white: "#f4f4f5",
+      foreground: "#262421",
+      cursor: "#C2622A",
+      cursorAccent: "#FAF8F4",
+      selectionBackground: "rgba(194, 98, 42, 0.22)",
+      selectionInactiveBackground: "rgba(194, 98, 42, 0.12)",
+      black: "#3A3834",
+      red: "#B8453A",
+      green: "#4B7D55",
+      yellow: "#9A6A12",
+      blue: "#2F6DA8",
+      magenta: "#8A4F9A",
+      cyan: "#2F7C86",
+      white: "#E8E4DC",
+      brightBlack: "#7A766E",
+      brightRed: "#D05C4F",
+      brightGreen: "#5F9468",
+      brightYellow: "#B37E1C",
+      brightBlue: "#3F82C0",
+      brightMagenta: "#A064B0",
+      brightCyan: "#3E95A0",
+      brightWhite: "#FBF9F4",
     };
   }
+  // Dark Obsidian palette: warm terracotta/amber accents, muted sage, ice blues, coral errors.
   return {
     background: "rgba(0,0,0,0)",
-    foreground: "#e4e4e7",
-    cursor: "#e4e4e7",
-    selectionBackground: "rgba(228, 228, 231, 0.2)",
-    black: "#27272a",
-    red: "#f87171",
-    green: "#4ade80",
-    yellow: "#facc15",
-    blue: "#60a5fa",
-    magenta: "#c084fc",
-    cyan: "#22d3ee",
-    white: "#f4f4f5",
+    foreground: "#ECEAE6",
+    cursor: "#F5C070",
+    cursorAccent: "#141216",
+    selectionBackground: "rgba(245, 192, 112, 0.24)",
+    selectionInactiveBackground: "rgba(245, 192, 112, 0.12)",
+    black: "#2A2927",
+    red: "#F0786C",
+    green: "#8FBF8F",
+    yellow: "#E8B568",
+    blue: "#7FB2E5",
+    magenta: "#C79BD6",
+    cyan: "#7FC8C9",
+    white: "#D9D6D0",
+    brightBlack: "#6B6862",
+    brightRed: "#FF9B8E",
+    brightGreen: "#B0D6AC",
+    brightYellow: "#F5C97A",
+    brightBlue: "#A3CBF2",
+    brightMagenta: "#DCB6E8",
+    brightCyan: "#9EDCDD",
+    brightWhite: "#FAF8F4",
   };
 }
 
-export function TerminalPane({
+export const TerminalPane = memo(function TerminalPane({
   tabId,
   pane,
   isTabActive,
@@ -72,6 +111,7 @@ export function TerminalPane({
   const ptyIdRef = useRef<string | null>(null);
   const lastSizeRef = useRef<{ cols: number; rows: number } | null>(null);
   const isTabActiveRef = useRef(isTabActive);
+  const needsFitRef = useRef(false);
   const isRemoteRef = useRef(pane.isRemote);
   const inAltScreenRef = useRef(pane.inAltScreen);
   const runningRef = useRef(pane.promptState === "running");
@@ -80,8 +120,15 @@ export function TerminalPane({
     ((enabled: boolean, inAltScreen: boolean) => void) | null
   >(null);
 
-  const appearance = useConfigStore((s) => s.config.appearance);
-  const terminalCfg = useConfigStore((s) => s.config.terminal);
+  const fontFamily = useConfigStore((s) => s.config.appearance.font_family);
+  const fontSize = useConfigStore((s) => s.config.appearance.font_size);
+  const lineHeight = useConfigStore((s) => s.config.appearance.line_height);
+  const vibrancy = useConfigStore((s) => s.config.appearance.vibrancy);
+  const opacity = useConfigStore((s) => s.config.appearance.opacity);
+  const cursorStyle = useConfigStore((s) => s.config.terminal.cursor_style);
+  const cursorBlink = useConfigStore((s) => s.config.terminal.cursor_blink);
+  const scrollback = useConfigStore((s) => s.config.terminal.scrollback);
+  const blockDividers = useConfigStore((s) => s.config.terminal.block_dividers);
   const resolvedTheme = useConfigStore((s) => s.resolvedTheme);
 
   const setActivePane = useTabsStore((s) => s.setActivePane);
@@ -100,29 +147,63 @@ export function TerminalPane({
   useEffect(() => {
     const term = terminalRef.current;
     if (!term) return;
-    term.options.fontFamily = `"${appearance.font_family}", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-    term.options.fontSize = appearance.font_size;
-    term.options.lineHeight = appearance.line_height;
-    term.options.cursorStyle = terminalCfg.cursor_style;
-    term.options.cursorBlink = terminalCfg.cursor_blink;
-    term.options.scrollback = terminalCfg.scrollback;
+    term.options.fontFamily = `"${fontFamily}", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+    term.options.fontSize = fontSize;
+    term.options.lineHeight = lineHeight;
+    term.options.cursorStyle = cursorStyle;
+    term.options.cursorBlink = cursorBlink && isTabActive && isWindowVisible();
+    term.options.scrollback = scrollback;
     term.options.theme = buildXtermTheme(resolvedTheme);
-  }, [appearance, terminalCfg, resolvedTheme]);
+  }, [
+    fontFamily,
+    fontSize,
+    lineHeight,
+    cursorStyle,
+    cursorBlink,
+    scrollback,
+    resolvedTheme,
+    isTabActive,
+  ]);
+
+  // Pause cursor blink animation for inactive tabs, blurred windows, and hidden documents.
+  useEffect(() => {
+    const syncBlink = () => {
+      const term = terminalRef.current;
+      if (!term) return;
+      const blink =
+        useConfigStore.getState().config.terminal.cursor_blink &&
+        isTabActiveRef.current &&
+        isWindowVisible();
+      if (term.options.cursorBlink !== blink) {
+        term.options.cursorBlink = blink;
+      }
+    };
+    syncBlink();
+    document.addEventListener("visibilitychange", syncBlink);
+    window.addEventListener("focus", syncBlink);
+    window.addEventListener("blur", syncBlink);
+    return () => {
+      document.removeEventListener("visibilitychange", syncBlink);
+      window.removeEventListener("focus", syncBlink);
+      window.removeEventListener("blur", syncBlink);
+    };
+  }, [isTabActive, cursorBlink]);
 
   // Keep OSC 133 command-block decorations synced with live toggle & alt-screen state.
   useEffect(() => {
-    syncDecorationsRef.current?.(terminalCfg.block_dividers, pane.inAltScreen);
+    syncDecorationsRef.current?.(blockDividers, pane.inAltScreen);
     if (pane.inAltScreen) {
       prefixStateRef.current = clearPromptState();
     }
-  }, [terminalCfg.block_dividers, pane.inAltScreen]);
+  }, [blockDividers, pane.inAltScreen]);
 
-  // Refit & focus when tab/pane becomes active.
+  // Refit & focus when tab/pane becomes active (including deferred fits from hidden resizes).
   useEffect(() => {
     if (!isTabActive) return;
     const term = terminalRef.current;
     const fit = fitAddonRef.current;
     if (fit) {
+      needsFitRef.current = false;
       try {
         fit.fit();
         const dims = fit.proposeDimensions();
@@ -160,12 +241,12 @@ export function TerminalPane({
     const term = new Terminal({
       allowTransparency: true,
       allowProposedApi: true,
-      fontFamily: `"${appearance.font_family}", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`,
-      fontSize: appearance.font_size,
-      lineHeight: appearance.line_height,
-      cursorStyle: terminalCfg.cursor_style,
-      cursorBlink: terminalCfg.cursor_blink,
-      scrollback: terminalCfg.scrollback,
+      fontFamily: `"${fontFamily}", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`,
+      fontSize,
+      lineHeight,
+      cursorStyle,
+      cursorBlink: cursorBlink && isTabActiveRef.current && isWindowVisible(),
+      scrollback,
       theme: buildXtermTheme(resolvedTheme),
     });
 
@@ -179,15 +260,30 @@ export function TerminalPane({
 
     term.open(host);
 
-    // WebGL GPU renderer with graceful canvas fallback on error/context loss.
-    try {
-      const webglAddon = new WebglAddon();
-      webglAddon.onContextLoss(() => {
-        webglAddon.dispose();
-      });
-      term.loadAddon(webglAddon);
-    } catch {
-      // Fallback to default canvas renderer automatically.
+    // WebGL GPU renderer with bounded context pool so WKWebView never evicts the Orb canvas.
+    let webglSlotHeld = false;
+    if (acquireWebglSlot()) {
+      webglSlotHeld = true;
+      try {
+        const webglAddon = new WebglAddon();
+        const releaseSlot = () => {
+          if (webglSlotHeld) {
+            webglSlotHeld = false;
+            releaseWebglSlot();
+          }
+        };
+        webglAddon.onContextLoss(() => {
+          webglAddon.dispose();
+          releaseSlot();
+        });
+        term.loadAddon(webglAddon);
+      } catch {
+        if (webglSlotHeld) {
+          webglSlotHeld = false;
+          releaseWebglSlot();
+        }
+        // Fallback to default renderer automatically.
+      }
     }
 
     terminalRef.current = term;
@@ -197,7 +293,7 @@ export function TerminalPane({
       onCwd: ({ path, host }) => {
         updatePaneOsc(tabId, pane.paneId, { cwd: path, host });
       },
-      onPrompt: ({ kind, promptState, incrementPromptSeq, lastExitCode }) => {
+      onPromptSync: ({ kind }) => {
         if (kind === "A" || kind === "B") {
           runningRef.current = false;
           prefixStateRef.current = inAltScreenRef.current
@@ -210,6 +306,8 @@ export function TerminalPane({
           runningRef.current = false;
           prefixStateRef.current = clearPromptState();
         }
+      },
+      onPrompt: ({ promptState, incrementPromptSeq, lastExitCode }) => {
         updatePaneOsc(tabId, pane.paneId, {
           promptState,
           incrementPromptSeq,
@@ -362,9 +460,13 @@ export function TerminalPane({
     const observer = new ResizeObserver(() => {
       if (!ptyIdRef.current) {
         trySpawn();
-      } else {
-        scheduleResize();
+        return;
       }
+      if (!isTabActiveRef.current) {
+        needsFitRef.current = true;
+        return;
+      }
+      scheduleResize();
     });
     observer.observe(host);
 
@@ -388,6 +490,10 @@ export function TerminalPane({
       ptyIdRef.current = null;
       if (spawnedId) {
         void killPty(spawnedId).catch(() => {});
+      }
+      if (webglSlotHeld) {
+        webglSlotHeld = false;
+        releaseWebglSlot();
       }
       term.dispose();
       terminalRef.current = null;
@@ -424,16 +530,17 @@ export function TerminalPane({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [pane.exited, isTabActive, isPaneFocused, restartPane, closePane, tabId, pane.paneId]);
 
-  const solidSurface = !appearance.vibrancy || appearance.opacity >= 0.999;
+  const solidSurface = !vibrancy || opacity >= 0.999;
 
   return (
     <div
       onMouseDown={() => setActivePane(tabId, pane.paneId)}
       className="relative h-full w-full min-h-[80px] min-w-[120px] overflow-hidden"
       style={{
+        contain: "layout style paint",
         backgroundColor: solidSurface
           ? "rgb(var(--termi-canvas-rgb))"
-          : `rgba(var(--termi-canvas-rgb), ${appearance.opacity})`,
+          : `rgba(var(--termi-canvas-rgb), ${opacity})`,
         boxShadow:
           showFocusRing && isPaneFocused
             ? "inset 0 0 0 1px var(--termi-focus-ring)"
@@ -481,4 +588,4 @@ export function TerminalPane({
       )}
     </div>
   );
-}
+});

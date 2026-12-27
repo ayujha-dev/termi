@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import {
   listenConfigError,
@@ -29,8 +29,42 @@ import { CommandReviewBar } from "./components/CommandReviewBar";
 import { Orb } from "./components/orb/Orb";
 import { SettingsModal } from "./components/SettingsModal";
 import { CommandPalette, type PaletteAction } from "./components/CommandPalette";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 const encoder = new TextEncoder();
+
+const TabSlot = memo(function TabSlot({
+  tabId,
+  isActive,
+}: {
+  tabId: string;
+  isActive: boolean;
+}) {
+  const root = useTabsStore(
+    (s) => s.tabs.find((t) => t.id === tabId)?.root ?? null
+  );
+  const activePaneId = useTabsStore(
+    (s) => s.tabs.find((t) => t.id === tabId)?.activePaneId ?? ""
+  );
+  if (!root) return null;
+  return (
+    <div
+      data-active={isActive}
+      className={
+        isActive
+          ? "absolute inset-0 z-10"
+          : "pointer-events-none invisible absolute inset-0 z-0"
+      }
+    >
+      <SplitPaneView
+        tabId={tabId}
+        node={root}
+        activePaneId={activePaneId}
+        isTabActive={isActive}
+      />
+    </div>
+  );
+});
 
 export default function App() {
   const bootstrap = useConfigStore((s) => s.bootstrap);
@@ -40,14 +74,48 @@ export default function App() {
   const opacity = useConfigStore((s) => s.config.appearance.opacity);
   const fontFamily = useConfigStore((s) => s.config.appearance.font_family);
   const sidebarMode = useConfigStore((s) => s.config.sidebar.mode);
-  const dialectCfg = useConfigStore((s) => s.config.dialect);
+  const dialectEnabled = useConfigStore((s) => s.config.dialect.enabled);
+  const inputDialect = useConfigStore((s) => s.config.dialect.input_dialect);
+  const targetShell = useConfigStore((s) => s.config.dialect.target_shell);
   const pinnedCommands = useConfigStore((s) => s.config.pinned_commands);
   const resolvedTheme = useConfigStore((s) => s.resolvedTheme);
   const setResolvedTheme = useConfigStore((s) => s.setResolvedTheme);
   const applyConfigResponse = useConfigStore((s) => s.applyConfigResponse);
 
-  const tabs = useTabsStore((s) => s.tabs);
+  const tabIdsKey = useTabsStore((s) => s.tabs.map((t) => t.id).join("\x01"));
+  const tabIds = useMemo(
+    () => (tabIdsKey ? tabIdsKey.split("\x01") : []),
+    [tabIdsKey]
+  );
   const activeTabId = useTabsStore((s) => s.activeTabId);
+  const activePaneId = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.paneId ?? null) : null;
+  });
+  const activePtyId = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.ptyId ?? null) : null;
+  });
+  const activeCwd = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.cwd ?? "~") : "~";
+  });
+  const activeShellId = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.shellId ?? "auto") : "auto";
+  });
+  const activeIsRemote = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.isRemote ?? false) : false;
+  });
+  const activeInAltScreen = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.inAltScreen ?? false) : false;
+  });
+  const activePromptState = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.promptState ?? "prompt") : "prompt";
+  });
   const createTab = useTabsStore((s) => s.createTab);
   const closePane = useTabsStore((s) => s.closePane);
   const splitActivePane = useTabsStore((s) => s.splitActivePane);
@@ -161,8 +229,8 @@ export default function App() {
   }, [markPtyExited, updatePaneStateByPty, applyConfigResponse, showNotice]);
 
   useEffect(() => {
-    if (!dialectCfg.enabled) setDialectPaused(null);
-  }, [dialectCfg.enabled]);
+    if (!dialectEnabled) setDialectPaused(null);
+  }, [dialectEnabled]);
 
   // OS-adaptive global shortcuts.
   useEffect(() => {
@@ -219,11 +287,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [os, createTab, closePane, splitActivePane, cycleTab, selectTabIndex]);
 
-  const activeTab = tabs.find((t) => t.id === activeTabId);
-  const activeLeaf = activeTab
-    ? findLeaf(activeTab.root, activeTab.activePaneId)
-    : null;
-
   const paletteActions = useMemo<PaletteAction[]>(() => {
     const isMac = os === "macos";
     const base: PaletteAction[] = [
@@ -276,15 +339,14 @@ export default function App() {
       },
       {
         id: "toggle-dialect",
-        label: dialectCfg.enabled ? "Turn dialect off" : "Turn dialect on",
-        hint: `${dialectCfg.input_dialect} → ${dialectCfg.target_shell}`,
+        label: dialectEnabled ? "Turn dialect off" : "Turn dialect on",
+        hint: `${inputDialect} → ${targetShell}`,
         run: () => {
-          void setDialectMode(
-            !dialectCfg.enabled,
-            dialectCfg.input_dialect,
-            dialectCfg.target_shell
-          ).catch((err) =>
-            showNotice(err instanceof Error ? err.message : "Failed to toggle dialect")
+          void setDialectMode(!dialectEnabled, inputDialect, targetShell).catch(
+            (err) =>
+              showNotice(
+                err instanceof Error ? err.message : "Failed to toggle dialect"
+              )
           );
         },
       },
@@ -292,24 +354,24 @@ export default function App() {
         id: "summarize-session",
         label: "Summarize session",
         run: () => {
-          if (!activeLeaf?.paneId) return;
+          if (!activePaneId) return;
           const orb = useOrbStore.getState();
           orb.setMode("active");
           orb.openPopover();
-          void orb.startSummary(activeLeaf.paneId);
+          void orb.startSummary(activePaneId);
         },
       },
       {
         id: "refresh-git",
         label: "Refresh Git drift",
         run: () => {
-          if (!activeLeaf?.cwd || activeLeaf.cwd === "~") {
+          if (!activeCwd || activeCwd === "~") {
             showNotice("No active directory for Git check");
             return;
           }
           void useGitStore
             .getState()
-            .checkDrift(activeLeaf.cwd, true, activeLeaf.paneId)
+            .checkDrift(activeCwd, true, activePaneId ?? "")
             .then((d) => showNotice(`Git drift: ${d.state.replace(/_/g, " ")}`))
             .catch((err) =>
               showNotice(err instanceof Error ? err.message : "Git check failed")
@@ -340,12 +402,12 @@ export default function App() {
         label: pin.label,
         hint: pin.command,
         run: () => {
-          if (!activeLeaf?.ptyId || activeLeaf.isRemote || activeLeaf.inAltScreen) {
+          if (!activePtyId || activeIsRemote || activeInAltScreen) {
             void writeText(pin.command).catch(() => {});
             showNotice("Copied pinned command");
             return;
           }
-          void writePty(activeLeaf.ptyId, encoder.encode(`${pin.command}\r`)).catch(
+          void writePty(activePtyId, encoder.encode(`${pin.command}\r`)).catch(
             (err) =>
               showNotice(err instanceof Error ? err.message : "Failed to run command")
           );
@@ -358,10 +420,14 @@ export default function App() {
     sidebarMode,
     createTab,
     splitActivePane,
-    dialectCfg.enabled,
-    dialectCfg.input_dialect,
-    dialectCfg.target_shell,
-    activeLeaf,
+    dialectEnabled,
+    inputDialect,
+    targetShell,
+    activePaneId,
+    activePtyId,
+    activeCwd,
+    activeIsRemote,
+    activeInAltScreen,
     pinnedCommands,
     inGitRepo,
     showNotice,
@@ -386,47 +452,36 @@ export default function App() {
           open={sidebarOpen}
           onOpenChange={setSidebarOpen}
           inGitRepo={inGitRepo}
-          isRemote={activeLeaf?.isRemote ?? false}
-          inAltScreen={activeLeaf?.inAltScreen ?? false}
-          promptState={activeLeaf?.promptState ?? "prompt"}
-          paneId={activeLeaf?.paneId ?? null}
-          cwd={activeLeaf?.cwd ?? "~"}
-          ptyId={activeLeaf?.ptyId ?? null}
+          isRemote={activeIsRemote}
+          inAltScreen={activeInAltScreen}
+          promptState={activePromptState}
+          paneId={activePaneId}
+          cwd={activeCwd}
+          ptyId={activePtyId}
           onOpenSettings={() => setSettingsOpen(true)}
           onNotice={showNotice}
         />
 
         {/* Background tabs stay mounted via CSS visibility layering (never display: none). */}
-        <main className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-          {tabs.map((tab) => {
-            const isActive = tab.id === activeTabId;
-            return (
-              <div
-                key={tab.id}
-                data-active={isActive}
-                className={
-                  isActive
-                    ? "absolute inset-0 z-10"
-                    : "pointer-events-none invisible absolute inset-0 z-0"
-                }
-              >
-                <SplitPaneView
-                  tabId={tab.id}
-                  node={tab.root}
-                  activePaneId={tab.activePaneId}
-                  isTabActive={isActive}
-                />
-              </div>
-            );
-          })}
+        <main
+          className="relative min-h-0 min-w-0 flex-1 overflow-hidden"
+          style={{ contain: "layout style paint" }}
+        >
+          {tabIds.map((tabId) => (
+            <TabSlot
+              key={tabId}
+              tabId={tabId}
+              isActive={tabId === activeTabId}
+            />
+          ))}
 
           <CommandReviewBar
-            paneId={activeLeaf?.paneId ?? null}
-            ptyId={activeLeaf?.ptyId ?? null}
-            cwd={activeLeaf?.cwd ?? "~"}
-            shellId={activeLeaf?.shellId ?? "auto"}
-            promptState={activeLeaf?.promptState ?? "prompt"}
-            inAltScreen={activeLeaf?.inAltScreen ?? false}
+            paneId={activePaneId}
+            ptyId={activePtyId}
+            cwd={activeCwd}
+            shellId={activeShellId}
+            promptState={activePromptState}
+            inAltScreen={activeInAltScreen}
             solidSurface={solidSurface}
             fontFamily={fontFamily}
             onNotice={showNotice}
@@ -439,19 +494,20 @@ export default function App() {
             onDismiss={() => setConfirmEvent(null)}
             onNotice={showNotice}
           />
-
-          {!confirmEvent && (
-            <DialectHint
-              hint={hintEvent}
-              solidSurface={solidSurface}
-              fontFamily={fontFamily}
-            />
-          )}
         </main>
       </div>
 
-      {/* Shared bottom-right stack so transient notice toasts stack cleanly above the 44px Orb. */}
-      <div className="pointer-events-none fixed right-4 bottom-4 z-40 flex flex-col items-end gap-2">
+      {/* Keep fixed DialectHint outside contained <main>. */}
+      {!confirmEvent && (
+        <DialectHint
+          hint={hintEvent}
+          solidSurface={solidSurface}
+          fontFamily={fontFamily}
+        />
+      )}
+
+      {/* Shared bottom-right stack so transient notice toasts stack cleanly above the Orb. */}
+      <div className="pointer-events-none fixed right-4 bottom-4 z-40 flex flex-col items-end gap-3">
         {notice && (
           <div
             role="status"
@@ -461,10 +517,13 @@ export default function App() {
               backgroundColor: solidSurface
                 ? "var(--termi-chrome-solid)"
                 : "var(--termi-overlay-bg)",
-              backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
+              backgroundImage: solidSurface
+                ? "none"
+                : "var(--termi-panel-glow)",
+              backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
               WebkitBackdropFilter: solidSurface
                 ? "none"
-                : "blur(20px) saturate(145%)",
+                : "var(--termi-glass-blur)",
               boxShadow: "var(--termi-popover-shadow)",
             }}
           >
@@ -473,30 +532,42 @@ export default function App() {
         )}
 
         <Orb
-          paneId={activeLeaf?.paneId ?? null}
-          ptyId={activeLeaf?.ptyId ?? null}
-          cwd={activeLeaf?.cwd ?? "~"}
-          shellId={activeLeaf?.shellId ?? "auto"}
-          isRemote={activeLeaf?.isRemote ?? false}
+          paneId={activePaneId}
+          ptyId={activePtyId}
+          cwd={activeCwd}
+          shellId={activeShellId}
+          isRemote={activeIsRemote}
           solidSurface={solidSurface}
           onOpenAiSettings={() => setSettingsOpen(true)}
           onNotice={showNotice}
         />
       </div>
 
-      <SettingsModal
-        open={settingsOpen}
+      <ErrorBoundary
+        label="Settings"
+        resetKey={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        onNotice={showNotice}
-      />
+      >
+        <SettingsModal
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          onNotice={showNotice}
+        />
+      </ErrorBoundary>
 
-      <CommandPalette
-        open={paletteOpen}
-        actions={paletteActions}
-        solidSurface={solidSurface}
-        fontFamily={fontFamily}
+      <ErrorBoundary
+        label="Command palette"
+        resetKey={paletteOpen}
         onClose={() => setPaletteOpen(false)}
-      />
+      >
+        <CommandPalette
+          open={paletteOpen}
+          actions={paletteActions}
+          solidSurface={solidSurface}
+          fontFamily={fontFamily}
+          onClose={() => setPaletteOpen(false)}
+        />
+      </ErrorBoundary>
     </div>
   );
 }

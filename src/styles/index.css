@@ -5,27 +5,47 @@
   --termi-font-sans: "Inter", -apple-system, BlinkMacSystemFont,
     "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   --termi-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --termi-terminal-pad-x: 14px;
-  --termi-terminal-pad-y: 12px;
+  --termi-terminal-pad-x: 18px;
+  --termi-terminal-pad-y: 14px;
 
-  --termi-chrome-bg: rgba(18, 18, 22, 0.78);
-  --termi-chrome-solid: #121216;
-  --termi-overlay-bg: rgba(18, 18, 22, 0.9);
-  --termi-canvas-rgb: 14, 14, 17;
+  --termi-chrome-bg: rgba(16, 15, 19, 0.72);
+  --termi-chrome-solid: #121115;
+  --termi-overlay-bg: rgba(20, 19, 24, 0.84);
+  --termi-canvas-rgb: 12, 11, 14;
   --termi-border: rgba(255, 255, 255, 0.08);
   --termi-border-strong: rgba(255, 255, 255, 0.16);
   --termi-divider-hover: rgba(255, 255, 255, 0.28);
   --termi-focus-ring: rgba(255, 255, 255, 0.09);
-  --termi-tab-active: rgba(255, 255, 255, 0.1);
-  --termi-tab-active-border: rgba(255, 255, 255, 0.1);
+  --termi-tab-active: rgba(255, 255, 255, 0.105);
+  --termi-tab-active-border: rgba(255, 255, 255, 0.11);
   --termi-tab-hover: rgba(255, 255, 255, 0.055);
-  --termi-text: rgba(244, 244, 246, 0.94);
-  --termi-text-muted: rgba(212, 212, 220, 0.68);
+  --termi-text: rgba(244, 242, 238, 0.94);
+  --termi-text-muted: rgba(212, 208, 200, 0.68);
   --termi-pill-bg: rgba(255, 255, 255, 0.06);
   --termi-pill-hover: rgba(255, 255, 255, 0.11);
   --termi-kbd-bg: rgba(255, 255, 255, 0.08);
-  --termi-selection: rgba(228, 228, 231, 0.22);
-  --termi-popover-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  --termi-selection: rgba(245, 192, 112, 0.2);
+  --termi-glass-blur: blur(20px) saturate(160%);
+  --termi-glass-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --termi-popover-shadow: 0 20px 52px rgba(0, 0, 0, 0.42),
+    0 6px 18px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --termi-topbar-glow: radial-gradient(
+    180px 90px at calc(100% - 72px) 100%,
+    rgba(255, 156, 46, 0.1),
+    rgba(255, 156, 46, 0) 72%
+  );
+  --termi-panel-glow: radial-gradient(
+    220px 160px at 100% 100%,
+    rgba(255, 156, 46, 0.07),
+    rgba(255, 156, 46, 0) 72%
+  );
+  --termi-osd-tint-bg: rgba(20, 19, 24, 0.72);
+  --termi-osd-tint-border: rgba(255, 255, 255, 0.12);
+  --termi-osd-tint-bg-hover: rgba(34, 32, 40, 0.86);
+  --termi-sidebar-hint-bg: rgba(255, 255, 255, 0.22);
+  --termi-sidebar-hint-accent: rgba(255, 190, 112, 0.34);
+  --termi-sidebar-hint-edge: rgba(255, 255, 255, 0.1);
+  --termi-sidebar-hint-spec: rgba(255, 255, 255, 0.28);
   --termi-scrim: rgba(0, 0, 0, 0.36);
   --termi-scrim-subtle: rgba(0, 0, 0, 0.24);
   --termi-amber-text: rgba(245, 198, 112, 0.94);
@@ -55,26 +75,44 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --termi-chrome-bg: rgba(245, 245, 247, 0.82);
-  --termi-chrome-solid: #f5f5f7;
-  --termi-overlay-bg: rgba(246, 246, 248, 0.94);
-  --termi-canvas-rgb: 250, 250, 252;
-  --termi-border: rgba(0, 0, 0, 0.08);
-  --termi-border-strong: rgba(0, 0, 0, 0.18);
-  --termi-divider-hover: rgba(0, 0, 0, 0.28);
-  --termi-focus-ring: rgba(0, 0, 0, 0.1);
-  --termi-tab-active: rgba(0, 0, 0, 0.075);
-  --termi-tab-active-border: rgba(0, 0, 0, 0.08);
-  --termi-tab-hover: rgba(0, 0, 0, 0.045);
-  --termi-text: rgba(24, 24, 27, 0.94);
-  --termi-text-muted: rgba(63, 63, 70, 0.78);
-  --termi-pill-bg: rgba(0, 0, 0, 0.05);
-  --termi-pill-hover: rgba(0, 0, 0, 0.095);
-  --termi-kbd-bg: rgba(0, 0, 0, 0.06);
-  --termi-selection: rgba(24, 24, 27, 0.16);
-  --termi-popover-shadow: 0 10px 24px rgba(0, 0, 0, 0.1);
-  --termi-scrim: rgba(0, 0, 0, 0.16);
-  --termi-scrim-subtle: rgba(0, 0, 0, 0.1);
+  --termi-chrome-bg: rgba(250, 248, 244, 0.72);
+  --termi-chrome-solid: #f6f3ee;
+  --termi-overlay-bg: rgba(252, 250, 247, 0.88);
+  --termi-canvas-rgb: 250, 248, 244;
+  --termi-border: rgba(40, 30, 20, 0.09);
+  --termi-border-strong: rgba(40, 30, 20, 0.18);
+  --termi-divider-hover: rgba(40, 30, 20, 0.28);
+  --termi-focus-ring: rgba(40, 30, 20, 0.1);
+  --termi-tab-active: rgba(40, 30, 20, 0.075);
+  --termi-tab-active-border: rgba(40, 30, 20, 0.09);
+  --termi-tab-hover: rgba(40, 30, 20, 0.045);
+  --termi-text: rgba(33, 30, 26, 0.95);
+  --termi-text-muted: rgba(88, 80, 70, 0.78);
+  --termi-pill-bg: rgba(40, 30, 20, 0.05);
+  --termi-pill-hover: rgba(40, 30, 20, 0.095);
+  --termi-kbd-bg: rgba(40, 30, 20, 0.06);
+  --termi-selection: rgba(196, 98, 42, 0.2);
+  --termi-popover-shadow: 0 20px 48px rgba(48, 34, 20, 0.16),
+    0 6px 16px rgba(48, 34, 20, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --termi-topbar-glow: radial-gradient(
+    180px 90px at calc(100% - 72px) 100%,
+    rgba(196, 98, 42, 0.08),
+    rgba(196, 98, 42, 0) 72%
+  );
+  --termi-panel-glow: radial-gradient(
+    220px 160px at 100% 100%,
+    rgba(196, 98, 42, 0.06),
+    rgba(196, 98, 42, 0) 72%
+  );
+  --termi-osd-tint-bg: rgba(250, 248, 244, 0.78);
+  --termi-osd-tint-border: rgba(40, 30, 20, 0.14);
+  --termi-osd-tint-bg-hover: rgba(255, 253, 250, 0.94);
+  --termi-sidebar-hint-bg: rgba(0, 0, 0, 0.18);
+  --termi-sidebar-hint-accent: rgba(180, 100, 42, 0.3);
+  --termi-sidebar-hint-edge: rgba(0, 0, 0, 0.08);
+  --termi-sidebar-hint-spec: rgba(255, 255, 255, 0.55);
+  --termi-scrim: rgba(20, 14, 10, 0.16);
+  --termi-scrim-subtle: rgba(20, 14, 10, 0.1);
   --termi-amber-text: rgba(133, 77, 10, 0.96);
   --termi-amber-bg: rgba(217, 146, 28, 0.11);
   --termi-amber-bg-hover: rgba(217, 146, 28, 0.18);
@@ -129,9 +167,29 @@ body,
   display: none;
 }
 
+.termi-xterm-host {
+  contain: layout style paint;
+}
+
 .termi-xterm-host .xterm {
   height: 100%;
-  padding: var(--termi-terminal-pad-y) var(--termi-terminal-pad-x) 14px;
+  padding: var(--termi-terminal-pad-y) var(--termi-terminal-pad-x) 16px;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  letter-spacing: 0.004em;
+}
+
+.termi-xterm-host .xterm .xterm-rows {
+  -webkit-font-smoothing: antialiased;
+}
+
+.termi-xterm-host .xterm canvas {
+  outline: none;
+}
+
+.termi-xterm-host .xterm .xterm-cursor-bar {
+  border-left-color: var(--termi-amber-text) !important;
+  box-shadow: 0 0 6px var(--termi-amber-bg-hover);
 }
 
 .termi-xterm-host .xterm-viewport {
@@ -169,50 +227,64 @@ body,
   left: 0;
   right: 0;
   height: 1px;
-  background: var(--termi-border);
-  opacity: 0.55;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--termi-border) 10%,
+    var(--termi-border-strong) 50%,
+    var(--termi-border) 90%,
+    transparent 100%
+  );
+  opacity: 0.5;
   pointer-events: none;
-  transition: opacity 120ms ease-out;
+  transition: opacity 140ms ease-out;
 }
 
 .termi-block-row:hover .termi-block-divider,
 .termi-block-row:focus-within .termi-block-divider {
-  opacity: 1;
+  opacity: 0.95;
 }
 
 .termi-block-meta {
   position: absolute;
   top: 0;
-  right: 4px;
+  right: 2px;
   height: 100%;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 4px;
+  padding: 0 2px;
   font-family: var(--termi-font-sans);
   font-size: 10.5px;
+  line-height: 1;
   color: var(--termi-text-muted);
   pointer-events: auto;
 }
 
 .termi-block-dot {
-  width: 6px;
-  height: 6px;
+  display: inline-block;
+  width: 5px;
+  height: 5px;
   border-radius: 9999px;
   flex-shrink: 0;
+  line-height: 0;
+  box-shadow: 0 0 0 1px var(--termi-border);
 }
 
 .termi-block-duration {
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  letter-spacing: 0.01em;
+  opacity: 0.85;
 }
 
 .termi-block-actions {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   opacity: 0;
-  transition: opacity 120ms ease-out;
+  transform: translateY(0.5px);
+  transition: opacity 130ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .termi-block-row:hover .termi-block-actions,
@@ -221,33 +293,103 @@ body,
   opacity: 1;
 }
 
+/* Translucent fill when hidden; blur only while revealed so scrollback holds 0 GPU layers. */
 .termi-block-btn {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 16px;
-  padding: 0 5px;
-  border-radius: 4px;
-  border: 1px solid var(--termi-border);
-  background: var(--termi-overlay-bg);
+  height: 17px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  border: 1px solid var(--termi-osd-tint-border);
+  background: var(--termi-osd-tint-bg);
   color: var(--termi-text);
   font-family: var(--termi-font-sans);
   font-size: 10px;
   line-height: 1;
   cursor: pointer;
+  transition: background-color 120ms ease-out, border-color 120ms ease-out;
+}
+
+.termi-block-row:hover .termi-block-btn,
+.termi-block-row:focus-within .termi-block-btn,
+.termi-block-meta:hover .termi-block-btn {
+  backdrop-filter: blur(6px) saturate(140%);
+  -webkit-backdrop-filter: blur(6px) saturate(140%);
 }
 
 .termi-block-btn:hover {
   border-color: var(--termi-border-strong);
-  background: var(--termi-pill-hover);
+  background: var(--termi-osd-tint-bg-hover);
 }
 
 .termi-block-btn:focus-visible {
   outline: 1px solid var(--termi-border-strong);
-  outline-offset: -1px;
+  outline-offset: 1px;
 }
 
-/* Dual-State Orb Choreography (clean-room 2D SVG/CSS) */
+/* Popover entrance choreography */
+@keyframes termi-popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.termi-popover-in {
+  animation: termi-popover-in 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: var(--termi-popover-origin, center);
+}
+
+/* Hover-mode collapsed sidebar edge hint */
+.termi-sidebar-hint {
+  display: block;
+  margin-left: 4px;
+  width: 3px;
+  height: 44px;
+  border-radius: 9999px;
+  background-color: var(--termi-sidebar-hint-bg);
+  border: 1px solid var(--termi-sidebar-hint-edge);
+  box-shadow: inset 0 1px 0 var(--termi-sidebar-hint-spec),
+    0 2px 10px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(8px) saturate(140%);
+  -webkit-backdrop-filter: blur(8px) saturate(140%);
+  pointer-events: none;
+  transition: width 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease-out, box-shadow 180ms ease-out,
+    opacity 180ms ease-out;
+}
+
+.termi-sidebar-hint[data-visible="true"] {
+  opacity: 1;
+}
+
+.termi-sidebar-hint[data-visible="false"] {
+  opacity: 0;
+  visibility: hidden;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.termi-sidebar-hint[data-hot="true"] {
+  width: 4px;
+  height: 58px;
+  background-color: var(--termi-sidebar-hint-accent);
+  box-shadow: inset 0 1px 0 var(--termi-sidebar-hint-spec),
+    0 0 0 1px var(--termi-amber-border),
+    0 0 14px var(--termi-amber-bg-hover);
+}
+
+.termi-sidebar-hint[data-dim="true"] {
+  opacity: 0.1;
+}
+
+/* Dual-State Orb 2D SVG fallback (used only if WebGL2 is unavailable/lost) */
 @keyframes termi-orb-breath-active {
   0%,
   100% {
@@ -288,49 +430,6 @@ body,
   }
 }
 
-@keyframes termi-orb-success-pulse {
-  0% {
-    transform: scale(0.96);
-    opacity: 0.6;
-  }
-  100% {
-    transform: scale(1.24);
-    opacity: 0;
-  }
-}
-
-@keyframes termi-orb-tilt {
-  0% {
-    transform: rotate(0deg);
-  }
-  18% {
-    transform: rotate(-6deg);
-  }
-  40% {
-    transform: rotate(6deg);
-  }
-  62% {
-    transform: rotate(-3deg);
-  }
-  82% {
-    transform: rotate(2deg);
-  }
-  100% {
-    transform: rotate(0deg);
-  }
-}
-
-@keyframes termi-orb-shockwave {
-  0% {
-    transform: scale(0.92);
-    opacity: 0.65;
-  }
-  100% {
-    transform: scale(1.42);
-    opacity: 0;
-  }
-}
-
 .termi-orb-core-active {
   animation: termi-orb-breath-active 4.5s ease-in-out infinite;
   transform-origin: center;
@@ -355,21 +454,6 @@ body,
   animation: termi-orb-drift-pulse 2.4s ease-in-out infinite;
 }
 
-.termi-orb-signal-pulse {
-  animation: termi-orb-success-pulse 1.2s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
-  transform-origin: center;
-}
-
-.termi-orb-signal-tilt {
-  animation: termi-orb-tilt 0.6s cubic-bezier(0.22, 1, 0.36, 1) 1;
-  transform-origin: center;
-}
-
-.termi-orb-signal-shockwave {
-  animation: termi-orb-shockwave 0.7s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
-  transform-origin: center;
-}
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -381,5 +465,10 @@ body,
 
   .termi-orb-drift {
     opacity: 0.75;
+  }
+
+  .termi-popover-in {
+    animation: none !important;
+    transform: none !important;
   }
 }

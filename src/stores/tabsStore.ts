@@ -245,7 +245,7 @@ interface TabsState {
       cwd?: string;
       host?: string;
       promptState?: PromptState;
-      incrementPromptSeq?: boolean;
+      incrementPromptSeq?: number | boolean;
       lastExitCode?: number;
     }
   ) => void;
@@ -419,52 +419,93 @@ export const useTabsStore = create<TabsState>((set, get) => ({
   },
 
   updatePaneStateByPty: (event) => {
-    set((state) => ({
-      tabs: state.tabs.map((tab) => ({
-        ...tab,
-        root: updateLeafByPty(tab.root, event.ptyId, (leaf) => ({
-          ...leaf,
-          cwd: event.cwd || leaf.cwd,
-          host: event.host,
-          isRemote: event.isRemote,
-          promptState: event.promptState,
-          inAltScreen: event.inAltScreen,
-          promptSeq: Math.max(leaf.promptSeq, event.promptSeq),
-          lastExitCode:
+    set((state) => {
+      let changed = false;
+      const nextTabs = state.tabs.map((tab) => {
+        const nextRoot = updateLeafByPty(tab.root, event.ptyId, (leaf) => {
+          const nextCwd = event.cwd || leaf.cwd;
+          const nextPromptSeq = Math.max(leaf.promptSeq, event.promptSeq);
+          const nextExit =
             event.lastExitCode !== undefined
               ? event.lastExitCode
-              : leaf.lastExitCode,
-        })),
-      })),
-    }));
+              : leaf.lastExitCode;
+          if (
+            nextCwd === leaf.cwd &&
+            event.host === leaf.host &&
+            event.isRemote === leaf.isRemote &&
+            event.promptState === leaf.promptState &&
+            event.inAltScreen === leaf.inAltScreen &&
+            nextPromptSeq === leaf.promptSeq &&
+            nextExit === leaf.lastExitCode
+          ) {
+            return leaf;
+          }
+          return {
+            ...leaf,
+            cwd: nextCwd,
+            host: event.host,
+            isRemote: event.isRemote,
+            promptState: event.promptState,
+            inAltScreen: event.inAltScreen,
+            promptSeq: nextPromptSeq,
+            lastExitCode: nextExit,
+          };
+        });
+        if (nextRoot === tab.root) return tab;
+        changed = true;
+        return { ...tab, root: nextRoot };
+      });
+      return changed ? { tabs: nextTabs } : state;
+    });
   },
 
   updatePaneOsc: (tabId, paneId, patch) => {
-    set((state) => ({
-      tabs: state.tabs.map((tab) =>
-        tab.id === tabId
-          ? {
-              ...tab,
-              root: updateLeaf(tab.root, paneId, (leaf) => ({
-                ...leaf,
-                cwd: patch.cwd !== undefined ? patch.cwd : leaf.cwd,
-                host: patch.host !== undefined ? patch.host : leaf.host,
-                promptState:
-                  patch.promptState !== undefined
-                    ? patch.promptState
-                    : leaf.promptState,
-                promptSeq: patch.incrementPromptSeq
-                  ? leaf.promptSeq + 1
-                  : leaf.promptSeq,
-                lastExitCode:
-                  patch.lastExitCode !== undefined
-                    ? patch.lastExitCode
-                    : leaf.lastExitCode,
-              })),
-            }
-          : tab
-      ),
-    }));
+    set((state) => {
+      let changed = false;
+      const seqDelta =
+        typeof patch.incrementPromptSeq === "number"
+          ? patch.incrementPromptSeq
+          : patch.incrementPromptSeq
+            ? 1
+            : 0;
+      const nextTabs = state.tabs.map((tab) => {
+        if (tab.id !== tabId) return tab;
+        const nextRoot = updateLeaf(tab.root, paneId, (leaf) => {
+          const nextCwd = patch.cwd !== undefined ? patch.cwd : leaf.cwd;
+          const nextHost = patch.host !== undefined ? patch.host : leaf.host;
+          const nextPromptState =
+            patch.promptState !== undefined
+              ? patch.promptState
+              : leaf.promptState;
+          const nextPromptSeq = leaf.promptSeq + seqDelta;
+          const nextExit =
+            patch.lastExitCode !== undefined
+              ? patch.lastExitCode
+              : leaf.lastExitCode;
+          if (
+            nextCwd === leaf.cwd &&
+            nextHost === leaf.host &&
+            nextPromptState === leaf.promptState &&
+            nextPromptSeq === leaf.promptSeq &&
+            nextExit === leaf.lastExitCode
+          ) {
+            return leaf;
+          }
+          return {
+            ...leaf,
+            cwd: nextCwd,
+            host: nextHost,
+            promptState: nextPromptState,
+            promptSeq: nextPromptSeq,
+            lastExitCode: nextExit,
+          };
+        });
+        if (nextRoot === tab.root) return tab;
+        changed = true;
+        return { ...tab, root: nextRoot };
+      });
+      return changed ? { tabs: nextTabs } : state;
+    });
   },
 
   switchPaneShell: (tabId, paneId, shellId) => {

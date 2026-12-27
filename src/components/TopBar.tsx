@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isTauri, setDialectMode } from "../lib/ipc";
 import { findLeaf, useTabsStore } from "../stores/tabsStore";
@@ -59,11 +59,62 @@ export function TopBar({
   const vibrancy = useConfigStore((s) => s.config.appearance.vibrancy);
   const opacity = useConfigStore((s) => s.config.appearance.opacity);
   const fontFamily = useConfigStore((s) => s.config.appearance.font_family);
-  const dialectCfg = useConfigStore((s) => s.config.dialect);
+  const dialectEnabled = useConfigStore((s) => s.config.dialect.enabled);
+  const inputDialect = useConfigStore((s) => s.config.dialect.input_dialect);
+  const targetShell = useConfigStore((s) => s.config.dialect.target_shell);
   const sidebarMode = useConfigStore((s) => s.config.sidebar.mode);
 
-  const tabs = useTabsStore((s) => s.tabs);
+  // Primitive key selector avoids re-rendering TopBar on background OSC updates or split drags.
+  const tabHeadersKey = useTabsStore((s) =>
+    s.tabs
+      .map(
+        (t, i) =>
+          `${t.id}\x00${findLeaf(t.root, t.activePaneId)?.title || `Shell ${i + 1}`}`
+      )
+      .join("\x01")
+  );
+  const tabHeaders = useMemo(
+    () =>
+      tabHeadersKey
+        ? tabHeadersKey.split("\x01").map((entry) => {
+            const sep = entry.indexOf("\x00");
+            return {
+              id: entry.slice(0, sep),
+              label: entry.slice(sep + 1),
+            };
+          })
+        : [],
+    [tabHeadersKey]
+  );
   const activeTabId = useTabsStore((s) => s.activeTabId);
+  const activePaneId = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab?.activePaneId ?? "";
+  });
+  const activePtyId = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.ptyId ?? null) : null;
+  });
+  const activeCwd = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.cwd ?? "~") : "~";
+  });
+  const activeShellId = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.shellId ?? "auto") : "auto";
+  });
+  const activeIsRemote = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.isRemote ?? false) : false;
+  });
+  const activeHost = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? findLeaf(tab.root, tab.activePaneId)?.host : undefined;
+  });
+  const activePromptState = useTabsStore((s) => {
+    const tab = s.tabs.find((t) => t.id === s.activeTabId);
+    return tab ? (findLeaf(tab.root, tab.activePaneId)?.promptState ?? "prompt") : "prompt";
+  });
   const setActiveTab = useTabsStore((s) => s.setActiveTab);
   const createTab = useTabsStore((s) => s.createTab);
   const closeTab = useTabsStore((s) => s.closeTab);
@@ -116,19 +167,12 @@ export function TopBar({
     };
   }, []);
 
-  const activeTab = tabs.find((t) => t.id === activeTabId);
-  const activeLeaf = activeTab
-    ? findLeaf(activeTab.root, activeTab.activePaneId)
-    : null;
-  const fullCwd = activeLeaf?.cwd ?? "~";
+  const fullCwd = activeCwd;
   const cwdLabel = formatShortCwd(fullCwd);
   const dirShortcutLabel = isMac ? "⌘P" : "Ctrl+Shift+P";
 
-  const openShellMenuForTab = (
-    tabId: string,
-    rect: DOMRect
-  ) => {
-    const tab = tabs.find((t) => t.id === tabId);
+  const openShellMenuForTab = (tabId: string, rect: DOMRect) => {
+    const tab = useTabsStore.getState().tabs.find((t) => t.id === tabId);
     const leaf = tab ? findLeaf(tab.root, tab.activePaneId) : null;
     if (!tab || !leaf) return;
     onCloseDirDropdown();
@@ -145,9 +189,9 @@ export function TopBar({
     onCloseDirDropdown();
     setShellMenu({
       mode: "new-tab",
-      tabId: activeTab?.id ?? "",
-      paneId: activeLeaf?.paneId ?? "",
-      currentShellId: activeLeaf?.shellId ?? "auto",
+      tabId: activeTabId,
+      paneId: activePaneId,
+      currentShellId: activeShellId,
       position: { left: rect.left, top: rect.bottom + 4 },
     });
   };
@@ -182,7 +226,7 @@ export function TopBar({
       aria-haspopup="dialog"
       aria-label={`Current directory: ${fullCwd}. Open directory switcher (${dirShortcutLabel})`}
       title={`${fullCwd} (${dirShortcutLabel})`}
-      className="termi-no-drag flex h-6 max-w-[156px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11.5px] tracking-[-0.01em] text-[var(--termi-text)] transition-colors duration-150 hover:border-[var(--termi-border-strong)] hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] lg:max-w-[232px]"
+      className="termi-no-drag flex h-6 max-w-[156px] shrink-0 items-center gap-1.5 rounded-[7px] border px-2 text-[11.5px] leading-none tracking-[-0.01em] text-[var(--termi-text)] transition-colors duration-150 hover:border-[var(--termi-border-strong)] hover:bg-[var(--termi-pill-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] lg:max-w-[232px]"
       style={{
         fontFamily: `"${fontFamily}", ui-monospace, SFMono-Regular, Menlo, monospace`,
         backgroundColor: dirDropdownOpen
@@ -208,22 +252,22 @@ export function TopBar({
           strokeLinejoin="round"
         />
       </svg>
-      <span className="truncate">{cwdLabel}</span>
-      {activeLeaf?.isRemote && (
+      <span className="truncate leading-none [transform:translateY(0.5px)]">{cwdLabel}</span>
+      {activeIsRemote && (
         <span
-          title={activeLeaf.host ? `Remote host: ${activeLeaf.host}` : "Remote session"}
+          title={activeHost ? `Remote host: ${activeHost}` : "Remote session"}
           className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-55"
         />
       )}
     </button>
   );
 
-  const gitPill = activeLeaf ? (
+  const gitPill = activePaneId ? (
     <GitPill
-      paneId={activeLeaf.paneId}
+      paneId={activePaneId}
       cwd={fullCwd}
-      isRemote={activeLeaf.isRemote}
-      promptState={activeLeaf.promptState}
+      isRemote={activeIsRemote}
+      promptState={activePromptState}
       fontFamily={fontFamily}
       onGitRepoChange={onGitRepoChange}
     />
@@ -253,64 +297,65 @@ export function TopBar({
     ) : null;
 
   const targetShellLabel =
-    dialectCfg.target_shell === "auto"
-      ? activeLeaf?.shellId && activeLeaf.shellId !== "auto"
-        ? activeLeaf.shellId
+    targetShell === "auto"
+      ? activeShellId && activeShellId !== "auto"
+        ? activeShellId
         : os === "windows"
           ? "pwsh"
           : "zsh"
-      : dialectCfg.target_shell;
+      : targetShell;
   const unsupportedTarget =
-    dialectCfg.enabled &&
+    dialectEnabled &&
     !["zsh", "pwsh", "powershell"].includes(targetShellLabel.toLowerCase());
   const isDialectPaused = Boolean(dialectPaused) || unsupportedTarget;
-  const dialectLabel = `${shortDialect(dialectCfg.input_dialect)} → ${shortDialect(targetShellLabel)}`;
+  const dialectLabel = `${shortDialect(inputDialect)} → ${shortDialect(targetShellLabel)}`;
 
   const handleToggleDialect = () => {
-    const nextEnabled = !dialectCfg.enabled;
-    void setDialectMode(
-      nextEnabled,
-      dialectCfg.input_dialect,
-      dialectCfg.target_shell
-    ).catch((err) => {
-      onNotice(err instanceof Error ? err.message : "Failed to toggle dialect");
-    });
+    void setDialectMode(!dialectEnabled, inputDialect, targetShell).catch(
+      (err) => {
+        onNotice(
+          err instanceof Error ? err.message : "Failed to toggle dialect"
+        );
+      }
+    );
   };
 
   const dialectBadge = (
     <button
       type="button"
       onClick={handleToggleDialect}
-      aria-pressed={dialectCfg.enabled}
+      aria-pressed={dialectEnabled}
       title={
         isDialectPaused
           ? dialectPaused || `Dialect translation paused for ${targetShellLabel}`
-          : dialectCfg.enabled
+          : dialectEnabled
             ? `Dialect translator on (${dialectLabel}). Click to turn off.`
             : `Dialect translator off (${dialectLabel}). Click to turn on.`
       }
-      className="termi-no-drag flex h-6 shrink-0 items-center rounded-md border px-2 text-[11px] tracking-[-0.01em] transition-colors duration-150 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
+      className="termi-no-drag flex h-6 shrink-0 items-center rounded-[7px] border px-2 text-[11px] leading-none tracking-[-0.01em] transition-colors duration-150 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
       style={{
         fontFamily: `"${fontFamily}", ui-monospace, SFMono-Regular, Menlo, monospace`,
-        backgroundColor: !dialectCfg.enabled
+        backgroundColor: !dialectEnabled
           ? "transparent"
           : isDialectPaused
             ? "var(--termi-amber-bg)"
             : "var(--termi-tab-active)",
-        borderColor: !dialectCfg.enabled
+        borderColor: !dialectEnabled
           ? "var(--termi-border)"
           : isDialectPaused
             ? "var(--termi-amber-border)"
             : "var(--termi-border-strong)",
-        color: !dialectCfg.enabled
+        color: !dialectEnabled
           ? "var(--termi-text-muted)"
           : isDialectPaused
             ? "var(--termi-amber-text)"
             : "var(--termi-text)",
-        opacity: dialectCfg.enabled ? 1 : 0.72,
+        opacity: dialectEnabled ? 1 : 0.72,
       }}
     >
-      <span className="whitespace-nowrap">{dialectLabel}</span>
+      <span className="whitespace-nowrap leading-none [transform:translateY(0.5px)]">
+        {dialectLabel}
+      </span>
     </button>
   );
 
@@ -361,18 +406,22 @@ export function TopBar({
   );
 
   return (
+    <>
     <header
       data-tauri-drag-region
       onDoubleClick={(e) => {
         if (e.target === e.currentTarget) handleToggleMaximize();
       }}
-      className="flex h-[38px] shrink-0 select-none items-center gap-2 border-b border-[var(--termi-border)] px-2.5 text-[12px]"
+      className="relative isolate flex h-[38px] shrink-0 select-none items-center gap-2 border-b border-[var(--termi-border)] px-2.5 text-[12px]"
       style={{
+        contain: "layout style paint",
         backgroundColor: solidSurface
           ? "var(--termi-chrome-solid)"
           : "var(--termi-chrome-bg)",
-        backdropFilter: solidSurface ? "none" : "blur(18px) saturate(140%)",
-        WebkitBackdropFilter: solidSurface ? "none" : "blur(18px) saturate(140%)",
+        backgroundImage: solidSurface ? "none" : "var(--termi-topbar-glow)",
+        backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+        WebkitBackdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+        boxShadow: solidSurface ? "none" : "var(--termi-glass-highlight)",
         paddingLeft: isMac ? (isFullscreen ? 12 : 78) : 10,
         paddingRight: isWindows ? 0 : 10,
       }}
@@ -397,49 +446,50 @@ export function TopBar({
         className="termi-no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
       >
         <div role="tablist" aria-label="Terminal tabs" className="flex min-w-0 items-center gap-1">
-          {tabs.map((tab, index) => {
-            const isActive = tab.id === activeTabId;
-            const leaf = findLeaf(tab.root, tab.activePaneId);
-            const label = leaf?.title || `Shell ${index + 1}`;
+          {tabHeaders.map(({ id: tabId, label }, index) => {
+            const isActive = tabId === activeTabId;
             return (
               <div
-                key={tab.id}
+                key={tabId}
                 role="tab"
                 aria-selected={isActive}
                 tabIndex={isActive ? 0 : -1}
-                onClick={() => setActiveTab(tab.id)}
+                onClick={() => setActiveTab(tabId)}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  setActiveTab(tab.id);
-                  openShellMenuForTab(tab.id, e.currentTarget.getBoundingClientRect());
+                  setActiveTab(tabId);
+                  openShellMenuForTab(tabId, e.currentTarget.getBoundingClientRect());
                 }}
                 onAuxClick={(e) => {
                   if (e.button === 1) {
                     e.preventDefault();
-                    closeTab(tab.id);
+                    closeTab(tabId);
                   }
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    setActiveTab(tab.id);
+                    setActiveTab(tabId);
                   } else if (e.key === "ArrowRight") {
                     e.preventDefault();
-                    const next = tabs[(index + 1) % tabs.length];
+                    const next = tabHeaders[(index + 1) % tabHeaders.length];
                     setActiveTab(next.id);
                   } else if (e.key === "ArrowLeft") {
                     e.preventDefault();
-                    const prev = tabs[(index - 1 + tabs.length) % tabs.length];
+                    const prev =
+                      tabHeaders[
+                        (index - 1 + tabHeaders.length) % tabHeaders.length
+                      ];
                     setActiveTab(prev.id);
                   } else if (e.key === "Home") {
                     e.preventDefault();
-                    setActiveTab(tabs[0].id);
+                    setActiveTab(tabHeaders[0].id);
                   } else if (e.key === "End") {
                     e.preventDefault();
-                    setActiveTab(tabs[tabs.length - 1].id);
+                    setActiveTab(tabHeaders[tabHeaders.length - 1].id);
                   }
                 }}
-                className="termi-no-drag group flex h-[26px] max-w-[184px] min-w-[84px] shrink-0 cursor-default items-center gap-1.5 rounded-md border px-2.5 transition-colors duration-150 hover:bg-[var(--termi-tab-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
+                className="termi-no-drag group flex h-[26px] max-w-[184px] min-w-[84px] shrink-0 cursor-default items-center gap-1.5 rounded-[9px] border px-2.5 transition-[background-color,border-color,color,box-shadow] duration-150 hover:bg-[var(--termi-tab-hover)] focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
                 style={{
                   backgroundColor: isActive
                     ? "var(--termi-tab-active)"
@@ -450,9 +500,12 @@ export function TopBar({
                   color: isActive
                     ? "var(--termi-text)"
                     : "var(--termi-text-muted)",
+                  boxShadow: isActive
+                    ? "inset 0 1px 0 rgba(255,255,255,0.07), 0 1px 2px rgba(0,0,0,0.18)"
+                    : "none",
                 }}
               >
-                <span className="min-w-0 flex-1 truncate text-[12px] font-medium tracking-[-0.01em]">
+                <span className="min-w-0 flex-1 truncate text-[12px] font-medium leading-none tracking-[-0.01em] [transform:translateY(0.5px)]">
                   {label}
                 </span>
                 {isActive && (
@@ -463,10 +516,10 @@ export function TopBar({
                     onClick={(e) => {
                       e.stopPropagation();
                       const rect = e.currentTarget.getBoundingClientRect();
-                      if (shellMenu?.mode === "switch" && shellMenu.tabId === tab.id) {
+                      if (shellMenu?.mode === "switch" && shellMenu.tabId === tabId) {
                         setShellMenu(null);
                       } else {
-                        openShellMenuForTab(tab.id, rect);
+                        openShellMenuForTab(tabId, rect);
                       }
                     }}
                     className="flex h-4 w-4 shrink-0 items-center justify-center rounded opacity-50 transition-opacity duration-150 hover:bg-[var(--termi-pill-hover)] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)]"
@@ -493,7 +546,7 @@ export function TopBar({
                   aria-label={`Close ${label}`}
                   onClick={(e) => {
                     e.stopPropagation();
-                    closeTab(tab.id);
+                    closeTab(tabId);
                   }}
                   className={`flex h-4 w-4 shrink-0 items-center justify-center rounded transition-opacity duration-150 hover:bg-[var(--termi-pill-hover)] focus-visible:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] ${
                     isActive
@@ -577,13 +630,16 @@ export function TopBar({
         </div>
       )}
 
+    </header>
+
+      {/* Fixed popovers render outside contained <header> so paint/layout containment never clips them. */}
       <DirectoryDropdown
         open={dirDropdownOpen}
         onClose={onCloseDirDropdown}
         anchorAlign={isWindows ? "left" : "right"}
         initialCwd={fullCwd}
-        ptyId={activeLeaf?.ptyId ?? null}
-        isRemote={activeLeaf?.isRemote ?? false}
+        ptyId={activePtyId}
+        isRemote={activeIsRemote}
         solidSurface={solidSurface}
         fontFamily={fontFamily}
         onNotice={onNotice}
@@ -610,6 +666,6 @@ export function TopBar({
           }
         }}
       />
-    </header>
+    </>
   );
 }

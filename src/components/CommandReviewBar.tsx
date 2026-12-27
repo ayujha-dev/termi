@@ -179,13 +179,15 @@ export function CommandReviewBar({
   };
 
   const overlayStyle: React.CSSProperties = {
+    "--termi-popover-origin": "bottom center",
     backgroundColor: solidSurface
       ? "var(--termi-chrome-solid)"
       : "var(--termi-overlay-bg)",
-    backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-    WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
+    backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+    backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+    WebkitBackdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
     boxShadow: "var(--termi-popover-shadow)",
-  };
+  } as React.CSSProperties;
 
   if (pending.status === "loading") {
     return (
@@ -193,7 +195,7 @@ export function CommandReviewBar({
         ref={barRef}
         role="region"
         aria-label="Command suggestion"
-        className="termi-no-drag absolute bottom-4 left-1/2 z-50 flex w-[min(640px,calc(100%-32px))] -translate-x-1/2 items-center justify-between gap-3 rounded-[10px] border border-[var(--termi-border-strong)] p-3 text-[12px] text-[var(--termi-text)]"
+        className="termi-popover-in termi-no-drag absolute bottom-4 left-1/2 z-50 flex w-[min(640px,calc(100%-32px))] -translate-x-1/2 items-center justify-between gap-3 rounded-[10px] border border-[var(--termi-border-strong)] p-3 text-[12px] text-[var(--termi-text)]"
         style={overlayStyle}
       >
         <span className="truncate text-[var(--termi-text-muted)]">
@@ -216,7 +218,7 @@ export function CommandReviewBar({
         ref={barRef}
         role="region"
         aria-label="Command suggestion"
-        className="termi-no-drag absolute bottom-4 left-1/2 z-50 flex w-[min(640px,calc(100%-32px))] -translate-x-1/2 items-center justify-between gap-3 rounded-[10px] border border-[var(--termi-amber-border)] p-3 text-[12px] text-[var(--termi-text)]"
+        className="termi-popover-in termi-no-drag absolute bottom-4 left-1/2 z-50 flex w-[min(640px,calc(100%-32px))] -translate-x-1/2 items-center justify-between gap-3 rounded-[10px] border border-[var(--termi-amber-border)] p-3 text-[12px] text-[var(--termi-text)]"
         style={overlayStyle}
       >
         <span className="min-w-0 flex-1 truncate text-[var(--termi-amber-text)]">
@@ -296,7 +298,7 @@ export function CommandReviewBar({
       ref={barRef}
       role="region"
       aria-label="Command suggestion"
-      className="termi-no-drag absolute bottom-4 left-1/2 z-50 flex w-[min(640px,calc(100%-32px))] -translate-x-1/2 flex-col gap-2 rounded-[10px] border border-[var(--termi-border-strong)] p-3 text-[12px] text-[var(--termi-text)]"
+      className="termi-popover-in termi-no-drag absolute bottom-4 left-1/2 z-50 flex w-[min(640px,calc(100%-32px))] -translate-x-1/2 flex-col gap-2 rounded-[10px] border border-[var(--termi-border-strong)] p-3 text-[12px] text-[var(--termi-text)]"
       style={overlayStyle}
     >
       {/* Row 1: risk pill, summary, expandable violations */}

@@ -81,16 +81,18 @@ export function estimateBlockBytes(blocks: SummaryBlock[]): number {
   );
 }
 
+export const EMPTY_SUMMARY_STATE: PaneSummaryState = Object.freeze({
+  status: "idle",
+  summaryId: null,
+  text: "",
+  error: null,
+  egressAckedUrl: null,
+  pendingEgressBlocks: null,
+  meta: null,
+});
+
 export function createEmptySummaryState(): PaneSummaryState {
-  return {
-    status: "idle",
-    summaryId: null,
-    text: "",
-    error: null,
-    egressAckedUrl: null,
-    pendingEgressBlocks: null,
-    meta: null,
-  };
+  return { ...EMPTY_SUMMARY_STATE };
 }
 
 function getPtyIdForPane(paneId: string): string | null {

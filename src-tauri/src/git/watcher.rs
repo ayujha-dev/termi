@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
@@ -31,9 +31,49 @@ struct GitStatusEvent {
     status: GitStatus,
 }
 
+const DEBOUNCE_QUIET: Duration = Duration::from_millis(180);
+const DEBOUNCE_MAX_WAIT: Duration = Duration::from_millis(600);
+
+#[derive(Debug, Clone, Copy)]
+struct DebounceWindow {
+    first_event: Instant,
+    last_event: Instant,
+    quiet: Duration,
+    max_wait: Duration,
+}
+
+impl DebounceWindow {
+    fn new(now: Instant, quiet: Duration, max_wait: Duration) -> Self {
+        Self {
+            first_event: now,
+            last_event: now,
+            quiet,
+            max_wait,
+        }
+    }
+
+    fn record_event(&mut self, now: Instant) {
+        self.last_event = now;
+    }
+
+    fn deadline(&self) -> Instant {
+        let quiet_deadline = self.last_event + self.quiet;
+        let max_deadline = self.first_event + self.max_wait;
+        quiet_deadline.min(max_deadline)
+    }
+
+    fn remaining(&self, now: Instant) -> Duration {
+        self.deadline().saturating_duration_since(now)
+    }
+
+    fn is_ready(&self, now: Instant) -> bool {
+        now >= self.deadline()
+    }
+}
+
 struct SharedRepoState {
     subscribers: Mutex<HashMap<String, String>>,
-    dirty: AtomicBool,
+    debounce: Mutex<Option<DebounceWindow>>,
     running: AtomicBool,
     stopped: AtomicBool,
 }
@@ -109,7 +149,7 @@ impl GitWatcherPool {
 
         let state = Arc::new(SharedRepoState {
             subscribers: Mutex::new(HashMap::from([(pane_id.clone(), cwd_str)])),
-            dirty: AtomicBool::new(false),
+            debounce: Mutex::new(None),
             running: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
         });
@@ -196,7 +236,13 @@ fn schedule_refresh(
     repo_root: PathBuf,
     timeout_secs: u64,
 ) {
-    state.dirty.store(true, Ordering::Release);
+    let now = Instant::now();
+    if let Ok(mut slot) = state.debounce.lock() {
+        match slot.as_mut() {
+            Some(win) => win.record_event(now),
+            None => *slot = Some(DebounceWindow::new(now, DEBOUNCE_QUIET, DEBOUNCE_MAX_WAIT)),
+        }
+    }
     if state
         .running
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -207,9 +253,29 @@ fn schedule_refresh(
 
     thread::spawn(move || {
         loop {
-            state.dirty.store(false, Ordering::Release);
-            // Brief coalesce window for multi-file git commits/checkouts.
-            thread::sleep(Duration::from_millis(60));
+            let wait = state
+                .debounce
+                .lock()
+                .ok()
+                .and_then(|slot| slot.map(|win| win.remaining(Instant::now())));
+            match wait {
+                Some(dur) if !dur.is_zero() => {
+                    thread::sleep(dur);
+                    if state.stopped.load(Ordering::Acquire) {
+                        break;
+                    }
+                    continue;
+                }
+                _ => {
+                    if let Ok(mut slot) = state.debounce.lock() {
+                        if slot.map(|w| w.is_ready(Instant::now())).unwrap_or(true) {
+                            *slot = None;
+                        } else {
+                            continue;
+                        }
+                    }
+                }
+            }
             if state.stopped.load(Ordering::Acquire) {
                 break;
             }
@@ -232,13 +298,25 @@ fn schedule_refresh(
                     );
                 }
             }
-            if !state.dirty.load(Ordering::Acquire) || state.stopped.load(Ordering::Acquire) {
+            let has_more = state
+                .debounce
+                .lock()
+                .ok()
+                .map(|slot| slot.is_some())
+                .unwrap_or(false);
+            if !has_more || state.stopped.load(Ordering::Acquire) {
                 break;
             }
         }
         state.running.store(false, Ordering::Release);
-        // Handle a dirty flag set right between the loop check and clearing running.
-        if state.dirty.load(Ordering::Acquire) && !state.stopped.load(Ordering::Acquire) {
+        // Handle an event recorded right between clearing the loop and releasing running.
+        let pending = state
+            .debounce
+            .lock()
+            .ok()
+            .map(|slot| slot.is_some())
+            .unwrap_or(false);
+        if pending && !state.stopped.load(Ordering::Acquire) {
             schedule_refresh(app, state, repo_root, timeout_secs);
         }
     });
@@ -299,7 +377,7 @@ mod tests {
                 ("pane-1".to_string(), "/r".to_string()),
                 ("pane-2".to_string(), "/r/sub".to_string()),
             ])),
-            dirty: AtomicBool::new(false),
+            debounce: Mutex::new(None),
             running: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
         });
@@ -318,5 +396,28 @@ mod tests {
         assert_eq!(pool.active_repo_count(), 1);
         pool.detach_pane("pane-2");
         assert_eq!(pool.active_repo_count(), 0);
+    }
+
+    #[test]
+    fn debounce_waits_for_quiet_window_and_respects_max_wait() {
+        let t0 = Instant::now();
+        let mut win = DebounceWindow::new(t0, Duration::from_millis(180), Duration::from_millis(600));
+
+        // Event at +100ms pushes quiet deadline to +280ms.
+        win.record_event(t0 + Duration::from_millis(100));
+        assert!(!win.is_ready(t0 + Duration::from_millis(200)));
+        assert_eq!(
+            win.remaining(t0 + Duration::from_millis(200)),
+            Duration::from_millis(80)
+        );
+        assert!(win.is_ready(t0 + Duration::from_millis(280)));
+
+        // Continuous events eventually trigger at max_wait (600ms from burst start).
+        win.record_event(t0 + Duration::from_millis(500));
+        assert_eq!(
+            win.remaining(t0 + Duration::from_millis(550)),
+            Duration::from_millis(50)
+        );
+        assert!(win.is_ready(t0 + Duration::from_millis(600)));
     }
 }

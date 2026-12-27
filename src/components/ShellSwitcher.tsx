@@ -147,17 +147,21 @@ export function ShellSwitcher({
       tabIndex={-1}
       aria-label={mode === "switch" ? "Switch shell" : "New tab options"}
       onKeyDown={handleKeyDown}
-      className="termi-no-drag fixed z-40 w-[220px] overflow-hidden rounded-md border border-[var(--termi-border-strong)] p-1 focus:outline-none"
-      style={{
-        left: clampedLeft,
-        top: position.top,
-        backgroundColor: solidSurface
-          ? "var(--termi-chrome-solid)"
-          : "var(--termi-overlay-bg)",
-        backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-        WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-        boxShadow: "var(--termi-popover-shadow)",
-      }}
+      className="termi-no-drag termi-popover-in fixed z-40 w-[220px] overflow-hidden rounded-md border border-[var(--termi-border-strong)] p-1 focus:outline-none"
+      style={
+        {
+          left: clampedLeft,
+          top: position.top,
+          "--termi-popover-origin": "top left",
+          backgroundColor: solidSurface
+            ? "var(--termi-chrome-solid)"
+            : "var(--termi-overlay-bg)",
+          backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+          backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+          WebkitBackdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+          boxShadow: "var(--termi-popover-shadow)",
+        } as React.CSSProperties
+      }
     >
       <div className="px-2 py-1 text-[10.5px] font-medium text-[var(--termi-text-muted)]">
         {mode === "switch" ? "Switch tab shell" : "New tab"}

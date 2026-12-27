@@ -103,18 +103,22 @@ export function DialectConfirmBar({
       role="alertdialog"
       aria-label="Confirm translated command"
       onKeyDown={handleBarKeyDown}
-      className="termi-no-drag absolute right-3 bottom-3 left-3 z-40 mx-auto max-w-[680px] rounded-md border px-3 py-2.5 text-[12px] text-[var(--termi-text)]"
-      style={{
-        backgroundColor: solidSurface
-          ? "var(--termi-chrome-solid)"
-          : "var(--termi-overlay-bg)",
-        borderColor: isDestructive
-          ? "var(--termi-amber-border)"
-          : "var(--termi-border-strong)",
-        backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-        WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-        boxShadow: "var(--termi-popover-shadow)",
-      }}
+      className="termi-no-drag termi-popover-in absolute right-3 bottom-3 left-3 z-40 mx-auto max-w-[680px] rounded-md border px-3 py-2.5 text-[12px] text-[var(--termi-text)]"
+      style={
+        {
+          "--termi-popover-origin": "bottom center",
+          backgroundColor: solidSurface
+            ? "var(--termi-chrome-solid)"
+            : "var(--termi-overlay-bg)",
+          backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+          borderColor: isDestructive
+            ? "var(--termi-amber-border)"
+            : "var(--termi-border-strong)",
+          backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+          WebkitBackdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+          boxShadow: "var(--termi-popover-shadow)",
+        } as React.CSSProperties
+      }
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">

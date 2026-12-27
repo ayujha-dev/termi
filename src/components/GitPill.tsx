@@ -22,8 +22,18 @@ export function GitPill({
   fontFamily,
   onGitRepoChange,
 }: GitPillProps) {
-  const gitCfg = useConfigStore((s) => s.config.git);
-  const paneGit = useGitStore((s) => s.panes[paneId]);
+  const gitEnabled = useConfigStore((s) => s.config.git.enabled);
+  const driftOnFocus = useConfigStore(
+    (s) => s.config.git.remote_drift_on_focus
+  );
+  const hasStatus = useGitStore((s) => Boolean(s.panes[paneId]?.status));
+  const branch = useGitStore((s) => s.panes[paneId]?.status?.branch);
+  const detached = useGitStore((s) => s.panes[paneId]?.status?.detached ?? false);
+  const headSha = useGitStore((s) => s.panes[paneId]?.status?.headSha);
+  const remote = useGitStore((s) => s.panes[paneId]?.status?.remote);
+  const ahead = useGitStore((s) => s.panes[paneId]?.status?.ahead ?? 0);
+  const behind = useGitStore((s) => s.panes[paneId]?.status?.behind ?? 0);
+  const driftState = useGitStore((s) => s.panes[paneId]?.drift?.state);
   const ensurePane = useGitStore((s) => s.ensurePane);
   const refreshStatus = useGitStore((s) => s.refreshStatus);
   const checkDrift = useGitStore((s) => s.checkDrift);
@@ -35,18 +45,15 @@ export function GitPill({
   const prevPaneIdRef = useRef<string>(paneId);
   const prevPromptStateRef = useRef<PromptState>(promptState);
 
-  const status = paneGit?.status ?? null;
-  const drift = paneGit?.drift ?? null;
   const effectiveCwd = cwd && cwd !== "~" ? cwd : null;
-  const hasStatus = status !== null;
 
   useEffect(() => {
-    onGitRepoChange?.(hasStatus && !isRemote && gitCfg.enabled);
-  }, [hasStatus, isRemote, gitCfg.enabled, onGitRepoChange]);
+    onGitRepoChange?.(hasStatus && !isRemote && gitEnabled);
+  }, [hasStatus, isRemote, gitEnabled, onGitRepoChange]);
 
   useEffect(() => {
-    void ensurePane(paneId, effectiveCwd, isRemote, gitCfg.enabled);
-  }, [paneId, effectiveCwd, isRemote, gitCfg.enabled, ensurePane]);
+    void ensurePane(paneId, effectiveCwd, isRemote, gitEnabled);
+  }, [paneId, effectiveCwd, isRemote, gitEnabled, ensurePane]);
 
   useEffect(() => {
     const samePane = prevPaneIdRef.current === paneId;
@@ -57,24 +64,24 @@ export function GitPill({
     prevPaneIdRef.current = paneId;
     prevPromptStateRef.current = promptState;
 
-    if (commandFinished && gitCfg.enabled && !isRemote && effectiveCwd) {
+    if (commandFinished && gitEnabled && !isRemote && effectiveCwd) {
       void refreshStatus(paneId, effectiveCwd);
     }
-  }, [paneId, promptState, gitCfg.enabled, isRemote, effectiveCwd, refreshStatus]);
+  }, [paneId, promptState, gitEnabled, isRemote, effectiveCwd, refreshStatus]);
 
   useEffect(() => {
-    if (!gitCfg.enabled || isRemote || !hasStatus || !effectiveCwd) return;
+    if (!gitEnabled || isRemote || !hasStatus || !effectiveCwd) return;
     const onFocus = () => {
       void refreshStatus(paneId, effectiveCwd);
-      if (gitCfg.remote_drift_on_focus) {
+      if (driftOnFocus) {
         void checkDrift(effectiveCwd, false, paneId).catch(() => {});
       }
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [
-    gitCfg.enabled,
-    gitCfg.remote_drift_on_focus,
+    gitEnabled,
+    driftOnFocus,
     isRemote,
     hasStatus,
     effectiveCwd,
@@ -83,14 +90,14 @@ export function GitPill({
     checkDrift,
   ]);
 
-  if (!gitCfg.enabled || isRemote || !status) {
+  if (!gitEnabled || isRemote || !hasStatus) {
     return null;
   }
 
-  const branchLabel = status.detached
-    ? status.headSha?.slice(0, 7) ?? "detached"
-    : status.branch ?? "HEAD";
-  const upstreamMoved = drift?.state === "upstream_moved";
+  const branchLabel = detached
+    ? headSha?.slice(0, 7) ?? "detached"
+    : branch ?? "HEAD";
+  const upstreamMoved = driftState === "upstream_moved";
 
   return (
     <button
@@ -103,7 +110,7 @@ export function GitPill({
         setOrbMode("dormant");
         openOrbPopover();
       }}
-      className={`termi-no-drag flex h-6 max-w-[152px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-[11.5px] tracking-[-0.01em] transition-colors duration-150 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] lg:max-w-[236px] ${
+      className={`termi-no-drag flex h-6 max-w-[152px] shrink-0 items-center gap-1.5 rounded-[7px] border px-2 text-[11.5px] leading-none tracking-[-0.01em] transition-colors duration-150 focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-[var(--termi-border-strong)] lg:max-w-[236px] ${
         upstreamMoved
           ? "border-[var(--termi-amber-border)] bg-[var(--termi-amber-bg)] text-[var(--termi-amber-text)] hover:bg-[var(--termi-amber-bg-hover)]"
           : orbOpen
@@ -132,16 +139,16 @@ export function GitPill({
           strokeLinecap="round"
         />
       </svg>
-      <span className="truncate">{branchLabel}</span>
-      {status.remote && !upstreamMoved && (
-        <span className="hidden opacity-55 sm:inline">· {status.remote}</span>
+      <span className="truncate leading-none [transform:translateY(0.5px)]">{branchLabel}</span>
+      {remote && !upstreamMoved && (
+        <span className="hidden opacity-55 sm:inline">· {remote}</span>
       )}
-      <span className="flex shrink-0 items-center gap-1 tabular-nums opacity-85">
-        {status.ahead > 0 && <span>↑{status.ahead}</span>}
+      <span className="flex shrink-0 items-center gap-1 leading-none tabular-nums opacity-85 [transform:translateY(0.5px)]">
+        {ahead > 0 && <span>↑{ahead}</span>}
         {upstreamMoved ? (
           <span>↓?</span>
         ) : (
-          status.behind > 0 && <span>↓{status.behind}</span>
+          behind > 0 && <span>↓{behind}</span>
         )}
       </span>
     </button>

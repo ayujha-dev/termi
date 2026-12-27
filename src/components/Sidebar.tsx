@@ -82,6 +82,7 @@ export function Sidebar({
   const [launchers, setLaunchers] = useState<LauncherInfo[]>([]);
   const [flyout, setFlyout] = useState<"launchers" | "pinned" | null>(null);
   const [confirmingPinId, setConfirmingPinId] = useState<string | null>(null);
+  const [edgeHovered, setEdgeHovered] = useState(false);
 
   const railRef = useRef<HTMLElement | null>(null);
   const flyoutRef = useRef<HTMLDivElement | null>(null);
@@ -120,6 +121,8 @@ export function Sidebar({
     if (!isVisible) {
       setFlyout(null);
       setConfirmingPinId(null);
+    } else {
+      setEdgeHovered(false);
     }
   }, [isVisible]);
 
@@ -179,6 +182,9 @@ export function Sidebar({
   };
 
   const handleEdgeEnter = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isHover && e.pointerType === "mouse") {
+      setEdgeHovered(true);
+    }
     if (!isHover || e.pointerType !== "mouse" || e.buttons !== 0 || isResizingPane) {
       return;
     }
@@ -197,6 +203,7 @@ export function Sidebar({
 
   const handleEdgeLeave = () => {
     if (!isHover) return;
+    setEdgeHovered(false);
     if (open) {
       scheduleClose();
     } else if (dwellTimerRef.current !== null) {
@@ -286,17 +293,24 @@ export function Sidebar({
 
   return (
     <>
-      {/* Left 8px hover-intent edge strip (hover mode only). */}
+      {/* Left 8px hover-intent edge strip + ambient collapsed hint pill (hover mode only). */}
       {isHover && (
         <div
           aria-hidden="true"
           onPointerEnter={handleEdgeEnter}
           onPointerLeave={handleEdgeLeave}
-          className="termi-no-drag fixed top-[38px] bottom-0 left-0 z-30 w-2"
+          className="termi-no-drag fixed top-[38px] bottom-0 left-0 z-30 flex w-2 items-center"
           style={{
             pointerEvents: open ? "none" : "auto",
           }}
-        />
+        >
+          <span
+            className="termi-sidebar-hint"
+            data-visible={!open ? "true" : "false"}
+            data-hot={!open && edgeHovered ? "true" : "false"}
+            data-dim={!open && inAltScreen ? "true" : "false"}
+          />
+        </div>
       )}
 
       <aside
@@ -308,17 +322,28 @@ export function Sidebar({
         className={
           isPinned
             ? "termi-no-drag relative z-20 flex h-full w-12 shrink-0 flex-col items-center justify-between border-r border-[var(--termi-border)] py-2"
-            : `termi-no-drag fixed top-[38px] bottom-0 left-0 z-30 flex w-12 flex-col items-center justify-between border-r border-[var(--termi-border)] py-2 transition-transform duration-[160ms] ease-out ${
+            : `termi-no-drag fixed top-[38px] bottom-0 left-0 z-30 flex w-12 flex-col items-center justify-between border-r border-[var(--termi-border)] py-2 transition-[transform,opacity,visibility] duration-[200ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                 isVisible
-                  ? "pointer-events-auto translate-x-0"
-                  : "pointer-events-none -translate-x-full"
+                  ? "pointer-events-auto visible translate-x-0 opacity-100"
+                  : "pointer-events-none invisible -translate-x-full opacity-0"
               }`
         }
         style={{
+          contain: isPinned ? "strict" : "layout style",
           backgroundColor: railBg,
-          backdropFilter: solidSurface ? "none" : "blur(18px) saturate(140%)",
-          WebkitBackdropFilter: solidSurface ? "none" : "blur(18px) saturate(140%)",
-          boxShadow: isPinned || !isVisible ? "none" : "var(--termi-popover-shadow)",
+          backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+          backdropFilter:
+            solidSurface || !isVisible ? "none" : "var(--termi-glass-blur)",
+          WebkitBackdropFilter:
+            solidSurface || !isVisible ? "none" : "var(--termi-glass-blur)",
+          boxShadow:
+            isPinned
+              ? solidSurface
+                ? "none"
+                : "var(--termi-glass-highlight)"
+              : isVisible
+                ? "var(--termi-popover-shadow)"
+                : "none",
         }}
       >
         {/* Top group: AI Orb trigger, Git Orb trigger, Summarize session */}
@@ -489,15 +514,19 @@ export function Sidebar({
           aria-label={flyout === "launchers" ? "Launchers" : "Pinned commands"}
           onPointerEnter={handleRailEnter}
           onPointerLeave={handleRailLeave}
-          className="termi-no-drag fixed top-[48px] left-[56px] z-40 max-h-[calc(100vh-72px)] w-[240px] overflow-y-auto rounded-[10px] border border-[var(--termi-border-strong)] p-2 text-[12px] text-[var(--termi-text)]"
-          style={{
-            backgroundColor: solidSurface
-              ? "var(--termi-chrome-solid)"
-              : "var(--termi-overlay-bg)",
-            backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-            WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-            boxShadow: "var(--termi-popover-shadow)",
-          }}
+          className="termi-popover-in termi-no-drag fixed top-[48px] left-[56px] z-40 max-h-[calc(100vh-72px)] w-[240px] overflow-y-auto rounded-[10px] border border-[var(--termi-border-strong)] p-2 text-[12px] text-[var(--termi-text)]"
+          style={
+            {
+              "--termi-popover-origin": "top left",
+              backgroundColor: solidSurface
+                ? "var(--termi-chrome-solid)"
+                : "var(--termi-overlay-bg)",
+              backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+              backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+              WebkitBackdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+              boxShadow: "var(--termi-popover-shadow)",
+            } as React.CSSProperties
+          }
         >
           {flyout === "launchers" ? (
             <div className="flex flex-col gap-0.5">

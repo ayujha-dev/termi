@@ -77,7 +77,10 @@ export function OrbActivePanel({
   onOpenAiSettings,
   onNotice,
 }: OrbActivePanelProps) {
-  const aiCfg = useConfigStore((s) => s.config.ai);
+  const aiProvider = useConfigStore((s) => s.config.ai.provider);
+  const aiBaseUrl = useConfigStore((s) => s.config.ai.base_url);
+  const aiModel = useConfigStore((s) => s.config.ai.model);
+  const aiRedactSecrets = useConfigStore((s) => s.config.ai.redact_secrets);
   const os = useConfigStore((s) => s.platform.os);
   const shells = useConfigStore((s) => s.shells);
 
@@ -111,10 +114,10 @@ export function OrbActivePanel({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const lastFocusNonceRef = useRef(0);
 
-  const aiIsLocal = isLocalAiUrl(aiCfg.base_url);
-  const requiresKey = aiCfg.provider === "anthropic" || !aiIsLocal;
+  const aiIsLocal = isLocalAiUrl(aiBaseUrl);
+  const requiresKey = aiProvider === "anthropic" || !aiIsLocal;
   const keyMissing = requiresKey && !hasKey;
-  const plaintextWarn = isPlaintextRemoteUrl(aiCfg.base_url);
+  const plaintextWarn = isPlaintextRemoteUrl(aiBaseUrl);
 
   const resolvedShell: ShellKind =
     shells.find((s) => s.id === shellId)?.kind ??
@@ -122,7 +125,7 @@ export function OrbActivePanel({
 
   useEffect(() => {
     let cancelled = false;
-    void hasAiApiKey(aiCfg.provider)
+    void hasAiApiKey(aiProvider)
       .then((present) => {
         if (!cancelled) setHasKey(present);
       })
@@ -132,7 +135,7 @@ export function OrbActivePanel({
     return () => {
       cancelled = true;
     };
-  }, [aiCfg.provider]);
+  }, [aiProvider]);
 
   useEffect(() => {
     if (focusInputNonce > lastFocusNonceRef.current) {
@@ -157,7 +160,7 @@ export function OrbActivePanel({
       status: "loading",
       requestId,
       trigger: "suggest",
-      model: aiCfg.model,
+      model: aiModel,
       intent: trimmed,
     });
     setActivity("thinking", "suggest");
@@ -177,7 +180,7 @@ export function OrbActivePanel({
         status: "ready",
         requestId,
         trigger: "suggest",
-        model: aiCfg.model,
+        model: aiModel,
         suggestion,
       });
       setActivity("success", null);
@@ -197,7 +200,7 @@ export function OrbActivePanel({
           status: "error",
           requestId,
           trigger: "suggest",
-          model: aiCfg.model,
+          model: aiModel,
           intent: trimmed,
           error: msg,
         });
@@ -272,7 +275,7 @@ export function OrbActivePanel({
       status: "loading",
       requestId,
       trigger: "fix",
-      model: aiCfg.model,
+      model: aiModel,
       failedCommand: blockContext.command,
     });
     setActivity("thinking", "suggest");
@@ -293,7 +296,7 @@ export function OrbActivePanel({
         status: "ready",
         requestId,
         trigger: "fix",
-        model: aiCfg.model,
+        model: aiModel,
         suggestion,
       });
       setActivity("success", null);
@@ -312,7 +315,7 @@ export function OrbActivePanel({
           status: "error",
           requestId,
           trigger: "fix",
-          model: aiCfg.model,
+          model: aiModel,
           failedCommand: blockContext.command,
           error: extractErrorMessage(err, "Failed to suggest fix"),
         });
@@ -334,19 +337,21 @@ export function OrbActivePanel({
   };
 
   const panelStyle: React.CSSProperties = {
+    "--termi-popover-origin": "bottom right",
     backgroundColor: solidSurface
       ? "var(--termi-chrome-solid)"
       : "var(--termi-overlay-bg)",
-    backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-    WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
+    backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+    backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+    WebkitBackdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
     boxShadow: "var(--termi-popover-shadow)",
-  };
+  } as React.CSSProperties;
 
   return (
     <div
       role="dialog"
       aria-label="AI assistant"
-      className="termi-no-drag pointer-events-auto flex w-[296px] max-w-[calc(100vw-32px)] flex-col gap-2.5 rounded-[10px] border border-[var(--termi-border-strong)] p-3 text-[12px] text-[var(--termi-text)]"
+      className="termi-popover-in termi-no-drag pointer-events-auto flex w-[296px] max-w-[calc(100vw-32px)] flex-col gap-2.5 rounded-[10px] border border-[var(--termi-border-strong)] p-3 text-[12px] text-[var(--termi-text)]"
       style={panelStyle}
     >
       {/* Header / Provider caption */}
@@ -357,7 +362,7 @@ export function OrbActivePanel({
             className="truncate text-[11.5px] font-medium"
             style={{ fontFamily: "var(--termi-font-mono)" }}
           >
-            {aiCfg.model}
+            {aiModel}
           </span>
         </div>
         <span
@@ -566,8 +571,8 @@ export function OrbActivePanel({
             <div className="mt-2 rounded border border-[var(--termi-amber-border)] bg-[var(--termi-amber-bg)] p-1.5 text-[11px] leading-[1.35] text-[var(--termi-amber-text)]">
               <p className="tabular-nums">
                 Sends ~{pendingBytes} B
-                {aiCfg.redact_secrets ? " (secret-redacted)" : " (redaction off)"} to{" "}
-                <span className="break-all font-medium">{aiCfg.base_url}</span>.
+                {aiRedactSecrets ? " (secret-redacted)" : " (redaction off)"} to{" "}
+                <span className="break-all font-medium">{aiBaseUrl}</span>.
               </p>
               {isPlaintextRemote && (
                 <p className="mt-1 font-medium">

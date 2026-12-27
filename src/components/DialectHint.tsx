@@ -19,8 +19,9 @@ export function DialectHint({ hint, solidSurface, fontFamily }: DialectHintProps
         backgroundColor: solidSurface
           ? "var(--termi-chrome-solid)"
           : "var(--termi-overlay-bg)",
-        backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-        WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
+        backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+        backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+        WebkitBackdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
         boxShadow: "var(--termi-popover-shadow)",
       }}
     >

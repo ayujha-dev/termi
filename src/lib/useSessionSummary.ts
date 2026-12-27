@@ -1,16 +1,17 @@
 import { isLocalAiUrl, isPlaintextRemoteUrl } from "./aiUrl";
 import { useConfigStore } from "../stores/configStore";
 import {
-  createEmptySummaryState,
+  EMPTY_SUMMARY_STATE,
   estimateBlockBytes,
   useOrbStore,
 } from "../stores/orbStore";
 
 export function useSessionSummary(paneId: string | null) {
-  const aiCfg = useConfigStore((s) => s.config.ai);
-  const summary = useOrbStore((s) =>
-    paneId ? (s.summariesByPane[paneId] ?? createEmptySummaryState()) : createEmptySummaryState()
+  const aiBaseUrl = useConfigStore((s) => s.config.ai.base_url);
+  const storedSummary = useOrbStore((s) =>
+    paneId ? s.summariesByPane[paneId] : undefined
   );
+  const summary = storedSummary ?? EMPTY_SUMMARY_STATE;
   const startSummary = useOrbStore((s) => s.startSummary);
   const confirmSummaryEgress = useOrbStore((s) => s.confirmSummaryEgress);
   const dismissSummaryEgress = useOrbStore((s) => s.dismissSummaryEgress);
@@ -18,8 +19,8 @@ export function useSessionSummary(paneId: string | null) {
 
   return {
     summary,
-    isLocal: isLocalAiUrl(aiCfg.base_url),
-    isPlaintextRemote: isPlaintextRemoteUrl(aiCfg.base_url),
+    isLocal: isLocalAiUrl(aiBaseUrl),
+    isPlaintextRemote: isPlaintextRemoteUrl(aiBaseUrl),
     pendingBytes: summary.pendingEgressBlocks
       ? estimateBlockBytes(summary.pendingEgressBlocks)
       : 0,

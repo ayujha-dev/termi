@@ -25,10 +25,26 @@ use process_tree::ProcessTreeGuard;
 use vt_parser::{canonicalize_cwd, PtyStateSnapshot, VtParser};
 
 const BATCH_FLUSH_BYTES: usize = 16 * 1024;
+const SMALL_BATCH_BYTES: usize = 1024;
+const BATCH_BURST_THRESHOLD: usize = 4 * 1024;
 const BATCH_FLUSH_INTERVAL: Duration = Duration::from_millis(10);
 const READ_BUF_BYTES: usize = 8 * 1024;
+const MAX_RECYCLED_BUF_BYTES: usize = 64 * 1024;
 const READER_QUEUE_CAP: usize = 64;
+const READER_POOL_CAP: usize = 16;
 const WRITER_QUEUE_CAP: usize = 256;
+
+fn adaptive_batch_capacity(last_flush_len: usize) -> usize {
+    if last_flush_len >= BATCH_BURST_THRESHOLD {
+        BATCH_FLUSH_BYTES
+    } else {
+        SMALL_BATCH_BYTES
+    }
+}
+
+fn should_recycle_buffer(capacity: usize) -> bool {
+    capacity <= MAX_RECYCLED_BUF_BYTES
+}
 
 pub const MIN_COLS: u16 = 2;
 pub const MAX_COLS: u16 = 500;
@@ -180,6 +196,7 @@ impl PtyManager {
 
         let stop = Arc::new(AtomicBool::new(false));
         let (read_tx, read_rx) = mpsc::sync_channel::<Vec<u8>>(READER_QUEUE_CAP);
+        let (pool_tx, pool_rx) = mpsc::sync_channel::<Vec<u8>>(READER_POOL_CAP);
         let (writer_tx, writer_rx) = mpsc::sync_channel::<Vec<u8>>(WRITER_QUEUE_CAP);
 
         let initial_parser = VtParser::new(pty_id.clone(), initial_cwd_str);
@@ -233,7 +250,12 @@ impl PtyManager {
                                     }
                                     let _ = app_state.emit("pty://state", snapshot);
                                 }
-                                if read_tx.send(chunk.to_vec()).is_err() {
+                                let mut out = pool_rx
+                                    .try_recv()
+                                    .unwrap_or_else(|_| Vec::with_capacity(n));
+                                out.clear();
+                                out.extend_from_slice(chunk);
+                                if read_tx.send(out).is_err() {
                                     break;
                                 }
                             }
@@ -255,7 +277,7 @@ impl PtyManager {
             thread::Builder::new()
                 .name(format!("termi-pty-batch-{pty_id}"))
                 .spawn(move || {
-                    let mut batch = Vec::<u8>::with_capacity(BATCH_FLUSH_BYTES);
+                    let mut batch = Vec::<u8>::with_capacity(SMALL_BATCH_BYTES);
                     let mut batch_started: Option<Instant> = None;
 
                     loop {
@@ -274,11 +296,20 @@ impl PtyManager {
                                     batch_started = Some(Instant::now());
                                 }
                                 batch.extend_from_slice(&chunk);
+                                // Non-blocking recycle prevents deadlock on exit; drop oversized buffers.
+                                if should_recycle_buffer(chunk.capacity()) {
+                                    let _ = pool_tx.try_send(chunk);
+                                }
 
                                 let mut drained = false;
                                 while batch.len() < BATCH_FLUSH_BYTES {
                                     match read_rx.try_recv() {
-                                        Ok(more) => batch.extend_from_slice(&more),
+                                        Ok(more) => {
+                                            batch.extend_from_slice(&more);
+                                            if should_recycle_buffer(more.capacity()) {
+                                                let _ = pool_tx.try_send(more);
+                                            }
+                                        }
                                         Err(_) => {
                                             drained = true;
                                             break;
@@ -293,9 +324,10 @@ impl PtyManager {
                                     || drained;
 
                                 if should_flush && !batch.is_empty() {
+                                    let next_cap = adaptive_batch_capacity(batch.len());
                                     let frame = std::mem::replace(
                                         &mut batch,
-                                        Vec::with_capacity(BATCH_FLUSH_BYTES),
+                                        Vec::with_capacity(next_cap),
                                     );
                                     batch_started = None;
                                     if on_data.send(InvokeResponseBody::Raw(frame)).is_err() {
@@ -312,9 +344,10 @@ impl PtyManager {
                             }
                             Err(RecvTimeoutError::Timeout) => {
                                 if !batch.is_empty() {
+                                    let next_cap = adaptive_batch_capacity(batch.len());
                                     let frame = std::mem::replace(
                                         &mut batch,
-                                        Vec::with_capacity(BATCH_FLUSH_BYTES),
+                                        Vec::with_capacity(next_cap),
                                     );
                                     batch_started = None;
                                     if on_data.send(InvokeResponseBody::Raw(frame)).is_err() {
@@ -679,5 +712,20 @@ mod tests {
         let with_slash = format!("{}/", tmp.to_string_lossy().trim_end_matches('/'));
         let resolved = resolve_start_cwd(Some(&with_slash));
         assert!(!resolved.to_string_lossy().ends_with('/') || resolved == PathBuf::from("/"));
+    }
+
+    #[test]
+    fn adaptive_batch_capacity_scales_with_last_flush() {
+        assert_eq!(adaptive_batch_capacity(1), SMALL_BATCH_BYTES);
+        assert_eq!(adaptive_batch_capacity(512), SMALL_BATCH_BYTES);
+        assert_eq!(adaptive_batch_capacity(4096), BATCH_FLUSH_BYTES);
+        assert_eq!(adaptive_batch_capacity(BATCH_FLUSH_BYTES), BATCH_FLUSH_BYTES);
+    }
+
+    #[test]
+    fn should_recycle_buffer_drops_oversized_allocations() {
+        assert!(should_recycle_buffer(READ_BUF_BYTES));
+        assert!(should_recycle_buffer(MAX_RECYCLED_BUF_BYTES));
+        assert!(!should_recycle_buffer(MAX_RECYCLED_BUF_BYTES + 1));
     }
 }

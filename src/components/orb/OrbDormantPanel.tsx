@@ -65,7 +65,7 @@ export function OrbDormantPanel({
   solidSurface,
   onNotice,
 }: OrbDormantPanelProps) {
-  const gitCfg = useConfigStore((s) => s.config.git);
+  const gitEnabled = useConfigStore((s) => s.config.git.enabled);
   const paneGit = useGitStore((s) => (paneId ? s.panes[paneId] : undefined));
   const ensurePane = useGitStore((s) => s.ensurePane);
   const checkDrift = useGitStore((s) => s.checkDrift);
@@ -90,8 +90,8 @@ export function OrbDormantPanel({
   const remoteWebInfo = paneGit?.remoteWebInfo ?? null;
 
   useEffect(() => {
-    if (!paneId || !effectiveCwd || isRemote || !gitCfg.enabled) return;
-    void ensurePane(paneId, effectiveCwd, isRemote, gitCfg.enabled).then(() => {
+    if (!paneId || !effectiveCwd || isRemote || !gitEnabled) return;
+    void ensurePane(paneId, effectiveCwd, isRemote, gitEnabled).then(() => {
       void checkDrift(effectiveCwd, false, paneId).catch(() => {});
       void loadBranches(effectiveCwd, paneId);
       void loadRemoteWebInfo(effectiveCwd, paneId);
@@ -100,7 +100,7 @@ export function OrbDormantPanel({
     paneId,
     effectiveCwd,
     isRemote,
-    gitCfg.enabled,
+    gitEnabled,
     ensurePane,
     checkDrift,
     loadBranches,
@@ -108,23 +108,25 @@ export function OrbDormantPanel({
   ]);
 
   const panelStyle: React.CSSProperties = {
+    "--termi-popover-origin": "bottom right",
     backgroundColor: solidSurface
       ? "var(--termi-chrome-solid)"
       : "var(--termi-overlay-bg)",
-    backdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
-    WebkitBackdropFilter: solidSurface ? "none" : "blur(20px) saturate(145%)",
+    backgroundImage: solidSurface ? "none" : "var(--termi-panel-glow)",
+    backdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
+    WebkitBackdropFilter: solidSurface ? "none" : "var(--termi-glass-blur)",
     boxShadow: "var(--termi-popover-shadow)",
-  };
+  } as React.CSSProperties;
 
-  if (!gitCfg.enabled || isRemote || !paneId || !effectiveCwd || !status) {
+  if (!gitEnabled || isRemote || !paneId || !effectiveCwd || !status) {
     return (
       <div
         role="dialog"
         aria-label="Git assistant"
-        className="termi-no-drag pointer-events-auto w-[280px] max-w-[calc(100vw-32px)] rounded-[10px] border border-[var(--termi-border-strong)] p-3 text-[12px] text-[var(--termi-text-muted)]"
+        className="termi-popover-in termi-no-drag pointer-events-auto w-[280px] max-w-[calc(100vw-32px)] rounded-[10px] border border-[var(--termi-border-strong)] p-3 text-[12px] text-[var(--termi-text-muted)]"
         style={panelStyle}
       >
-        {!gitCfg.enabled
+        {!gitEnabled
           ? "Git integration is disabled in Settings."
           : isRemote
             ? "Git panel unavailable in remote sessions."
@@ -179,7 +181,7 @@ export function OrbDormantPanel({
     <div
       role="dialog"
       aria-label="Git actions"
-      className="termi-no-drag pointer-events-auto flex w-[280px] max-w-[calc(100vw-32px)] flex-col gap-2.5 rounded-[10px] border border-[var(--termi-border-strong)] p-3 text-[12px] text-[var(--termi-text)]"
+      className="termi-popover-in termi-no-drag pointer-events-auto flex w-[280px] max-w-[calc(100vw-32px)] flex-col gap-2.5 rounded-[10px] border border-[var(--termi-border-strong)] p-3 text-[12px] text-[var(--termi-text)]"
       style={panelStyle}
     >
       {/* Header */}
