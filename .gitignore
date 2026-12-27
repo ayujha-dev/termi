@@ -12,3 +12,6 @@ src-tauri/gen/schemas
 .env
 .env.*
 !.env.example
+
+# Reference repos (cloned for research, never committed)
+_refs/
