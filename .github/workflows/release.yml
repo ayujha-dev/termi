@@ -12,7 +12,7 @@ permissions:
 jobs:
   build-macos:
     name: Build macOS arm64 DMG
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
