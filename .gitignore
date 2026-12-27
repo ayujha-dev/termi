@@ -1,17 +1,36 @@
-node_modules
-dist
-dist-ssr
-.DS_Store
-*.local
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+*.tsbuildinfo
 
 # Rust / Tauri
-src-tauri/target
-src-tauri/gen/schemas
+src-tauri/target/
+src-tauri/gen/schemas/
+
+# Logs & scratch
+*.log
+output.txt
+*.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE & local tooling scaffolding
+.vscode/
+.idea/
+.qoder/
+.agent/
+.impeccable/
+docs/superpowers/
+
+# Local reference repos (cloned for research, never committed)
+_refs/
 
 # Env / secrets
 .env
 .env.*
 !.env.example
-
-# Reference repos (cloned for research, never committed)
-_refs/
